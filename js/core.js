@@ -105,7 +105,7 @@ function free(i,j,nv,o){if(i<0||j<0||i>=N||j>=N)return false;const id=j*N+i;if(n
 function freeAt(x,y,nv,o){return free(tileOf(x),tileOf(y),nv,o)}
 function rebuildGrid(){
   blk=base.slice();FG=new Uint8Array(N*N);
-  for(const e of G.ents)if(isB(e)&&!ST[e.k].walk&&e.hp>0){if(e.k==='fence'){FG[e.ty*N+e.tx]=TIX[e.o];continue}const n=ST[e.k].n;for(let j=0;j<n;j++)for(let i=0;i<n;i++)blk[(e.ty+j)*N+e.tx+i]=1}
+  for(const e of G.ents)if(isB(e)&&!ST[e.k].walk&&e.hp>0){if(e.k==='fence'){if(!e.open)FG[e.ty*N+e.tx]=TIX[e.o];continue}const n=ST[e.k].n;for(let j=0;j<n;j++)for(let i=0;i<n;i++)blk[(e.ty+j)*N+e.tx+i]=1}
   gridDirty=false;
 }
 
@@ -428,7 +428,7 @@ function update(dt){
   }
   for(const a of us){
     if(ST[a.k].ship){if(tile[tileOf(a.y)*N+tileOf(a.x)]<2&&a.px!=null){a.x=a.px;a.y=a.py}a.px=a.x;a.py=a.y;continue}
-    for(const b of bs){const h=half(b)+ST[a.k].r,dx=a.x-b.x,dy=a.y-b.y;
+    for(const b of bs){if(b.open)continue;const h=half(b)+ST[a.k].r,dx=a.x-b.x,dy=a.y-b.y;
       if(Math.abs(dx)<h&&Math.abs(dy)<h){if(h-Math.abs(dx)<h-Math.abs(dy))a.x=b.x+Math.sign(dx||1)*h;else a.y=b.y+Math.sign(dy||1)*h}}
     a.x=Math.max(3,Math.min(MW-3,a.x));a.y=Math.max(3,Math.min(MW-3,a.y));
     if(base[tileOf(a.y)*N+tileOf(a.x)]&&a.px!=null){a.x=a.px;a.y=a.py}
