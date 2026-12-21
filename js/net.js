@@ -140,7 +140,7 @@ function meta(){return{seed:G.seed,N:G.N,foes:G.foes,sea:G.sea,diff:G.diff,tribe
 function sendFrames(force){
   const cur=new Map();for(const e of G.ents)cur.set(e.id,JSON.stringify(ser(e)));
   const ch=[],rm=[];for(const [id,s] of cur)if(NET.last.get(id)!==s)ch.push(s);for(const id of NET.last.keys())if(!cur.has(id))rm.push(id);
-  const base={T:Math.round(G.t*100)/100,res:G.res,war:G.war,dead:G.dead,humans:G.humans,over:G.over||null,ev:NET.ev};
+  const base={T:Math.round(G.t*100)/100,res:G.res,war:G.war,dead:G.dead,humans:G.humans,over:G.over||null,age:G.age,rel:G.rel,pend:G.pend,ev:NET.ev};
   const full='{"t":"full","m":'+JSON.stringify(meta())+',"s":'+JSON.stringify({...base,ev:[]})+',"e":['+[...cur.values()].join(',')+']}';
   const delta='{"t":"s","s":'+JSON.stringify(base)+',"e":['+ch.join(',')+'],"rm":'+JSON.stringify(rm)+'}';
   for(const p of NET.peers){if(!p.connected)continue;if(p.needFull){p.needFull=false;rawSendStr(p,full)}else if(!force)rawSendStr(p,delta)}
@@ -193,7 +193,7 @@ function loadFull(d){
   ui(true);drawMini();
 }
 function applySnap(s,list,rm){
-  G.t=Math.max(G.t,s.T);G.res=s.res;G.war=s.war;G.dead=s.dead;G.humans=s.humans;
+  G.t=Math.max(G.t,s.T);G.res=s.res;G.war=s.war;G.dead=s.dead;G.humans=s.humans;if(s.age)G.age=s.age;if(s.rel)G.rel=s.rel;if(s.pend)G.pend=s.pend;
   for(const raw of list){const o=typeof raw==='string'?JSON.parse(raw):raw;let e=M.get(o.id);
     if(!e){e={id:o.id,k:o.k,o:o.o,x:o.x,y:o.y,cmd:null,cd:0};G.ents.push(e);M.set(e.id,e);if(isB(e))gridDirty=true}
     e.o=o.o;e.nx=o.x;e.ny=o.y;e.hp=o.hp;e.mhp=o.mh||0;if(o.a!=null)e.amt=o.a;if(o.v!=null)e.v=o.v;
