@@ -331,7 +331,7 @@ function update(dt){
     if(base[tileOf(a.y)*N+tileOf(a.x)]&&a.px!=null){a.x=a.px;a.y=a.py}
     a.px=a.x;a.py=a.y;
   }
-  for(const e of G.ents)if(!alive(e)){if(isU(e))fx.push({x:e.x,y:e.y,l:.6,k:'die',c:TEAM[e.o][0]});if(isB(e)){gridDirty=true;fx.push({x:e.x,y:e.y,l:1.2,k:'boom'});if(e.k==='tc')defeat(e.o)}}
+  for(const e of G.ents)if(!alive(e)){if(!isR(e))sfx(isB(e)?'crash':'die',e.x,e.y);if(isU(e))fx.push({x:e.x,y:e.y,l:.6,k:'die',c:TEAM[e.o][0]});if(isB(e)){gridDirty=true;fx.push({x:e.x,y:e.y,l:1.2,k:'boom'});if(e.k==='tc')defeat(e.o)}}
   G.ents=G.ents.filter(alive);
   M=new Map(G.ents.map(e=>[e.id,e]));
   sel=sel.filter(id=>{const e=M.get(id);return e&&e.o==='p'});
@@ -346,7 +346,7 @@ function updB(b,dt){
     b.qt+=dt;const k=b.q[0];
     if(b.qt>=ST[k].t){
       b.qt=0;b.q.shift();
-      const [x,y]=spawnPos(b,k);const u=add(k,b.o,x,y);
+      const [x,y]=spawnPos(b,k);const u=add(k,b.o,x,y);if(b.o==='p')sfx(k==='vil'||k==='fish'||k==='cog'?'pop':'horn');
       if(k==='cog')startTrade(u,b);
       else if(b.rally&&!(ST[k].ship&&b.rally.t==='gather')){u.cmd={...b.rally};if(u.k!=='vil'&&u.cmd.t==='gather')u.cmd={t:'move',x:b.rally.x,y:b.rally.y}}
       else if(k==='vil'||k==='fish')autoGather(u,'f');
@@ -354,7 +354,7 @@ function updB(b,dt){
   }
   if(b.k==='tc'){
     b.cd-=dt;
-    if(b.cd<=0){const t=nearest(b,e=>isU(e)&&canHit(b,e),70);if(t){t.hp-=4;arrows.push({x:b.x,y:b.y,tx:t.x,ty:t.y,l:.35});b.cd=1.5}}
+    if(b.cd<=0){const t=nearest(b,e=>isU(e)&&canHit(b,e),70);if(t){t.hp-=4;arrows.push({x:b.x,y:b.y,tx:t.x,ty:t.y,l:.35});b.cd=1.5;sfx('arrow',t.x,t.y)}}
   }
 }
 
@@ -416,6 +416,7 @@ function updU(u,dt){
         u.face=(T.x-T.y)<(u.x-u.y)?-1:1;
         if(u.cd<=0){
           T.hp-=u.k==='gal'&&isB(T)?s.atk*1.6:s.atk;u.cd=s.cd;u.swing=.2;
+          sfx(u.k==='gal'?'fire':'clash',T.x,T.y);
           if(u.k==='gal'){arrows.push({x:u.x,y:u.y,tx:T.x,ty:T.y,l:.45,L:.45,fire:1});if(isU(T)&&!isShip(T))flee(T,u)}
           if(isU(T)&&canHit(T,u)){
             if(T.k==='sol'&&(!T.cmd||T.cmd.t==='amove'||T.cmd.t==='move'&&T.o!=='p'))T.cmd={t:'atk',id:u.id,back:T.cmd};
@@ -441,13 +442,23 @@ function updU(u,dt){
       }else u.conv=0;
       break;}
     case 'gather':gather(u,c,T,dt);break;
+    case 'repair':{
+      if(!T||!alive(T)||T.o!==u.o||!T.done){u.cmd=null;break}
+      if(T.hp>=T.mhp){if(T.o==='p'&&!c.told){c.told=1;msg(ST[T.k].name+' repaired')}afterBuild(u,T);break}
+      if(stepTo(u,T,s.r+3,dt)){
+        u.work=1;const add=Math.min(T.mhp-T.hp,T.mhp/40*dt);
+        u.rw=(u.rw||0)+add/6;
+        if(u.rw>=1){if(G.res[u.o].w<1){if(u.o==='p')msg('Need wood to keep repairing');u.cmd=null;break}G.res[u.o].w-=1;u.rw-=1}
+        T.hp+=add;if(Math.random()<dt*2)sfx('hammer',T.x,T.y);
+      }
+      break;}
     case 'build':{
       if(!T||!alive(T)||T.o!==u.o){u.cmd=null;break}
       if(T.done){afterBuild(u,T);break}
       if(stepTo(u,T,s.r+3,dt)){
         const bs=ST[T.k];u.work=1;
-        T.bp+=dt;T.hp=Math.min(bs.hp,T.hp+bs.hp*.9*dt/bs.bt);
-        if(T.bp>=bs.bt){T.done=1;if(T.o==='p'){msg(bs.name+' finished');ui(true)}afterBuild(u,T)}
+        T.bp+=dt;T.hp=Math.min(bs.hp,T.hp+bs.hp*.9*dt/bs.bt);if(Math.random()<dt*2)sfx('hammer',T.x,T.y);
+        if(T.bp>=bs.bt){T.done=1;if(T.o==='p'){msg(bs.name+' finished');sfx('chime');ui(true)}afterBuild(u,T)}
       }
       break;}
   }
@@ -476,7 +487,7 @@ function gather(u,c,T,dt){
   if(stepTo(u,T,s.r+(ST[u.k].ship?4:1),dt)){
     u.work=1;if(!isB(T))u.face=(T.x-T.y)<(u.x-u.y)?-1:1;u.gt=(u.gt||0)+dt;
     const rate=(T.k==='farm'?1.05:T.k==='shoal'?.7:.8)/(u.o!=='p'?DF().gm:1);
-    if(u.gt>=rate){u.gt=0;if(isR(T))T.amt--;u.carry=u.carry||{r,n:0};u.carry.n++}
+    if(u.gt>=rate){u.gt=0;sfx(T.k==='tree'?'chop':T.k==='gold'?'mine':T.k==='shoal'?'splash':'click',T.x,T.y);if(isR(T))T.amt--;u.carry=u.carry||{r,n:0};u.carry.n++}
   }
 }
 
@@ -528,6 +539,7 @@ function ai(o){
       if(sh.k==='gal'&&!sh.cmd){const t=nearest(sh,e=>(isShip(e)||e.k==='dock')&&canHit(sh,e),600);if(t)sh.cmd={t:'atk',id:t.id}}
     }
   }
+  if(R.w>=30)for(const x of mine)if(isB(x)&&x.done&&x.hp<x.mhp*.75&&!vils.some(v=>v.cmd&&v.cmd.t==='repair'&&v.cmd.id===x.id)&&!G.ents.some(e=>isU(e)&&canHit(e,x)&&D(e.x,e.y,x.x,x.y)<90)){const v=vils.filter(v=>!v.cmd||v.cmd.t==='gather').sort((a,b)=>D(a.x,a.y,x.x,x.y)-D(b.x,b.y,x.x,x.y))[0];if(v)v.cmd={t:'repair',id:x.id};break}
   const cap=df.c0+Math.floor(G.t/df.cs);
   if(bar&&bar.done&&!bar.q.length&&army.length<cap&&R.f>=110&&R.g>=20)train(bar,1);
   if(tem&&tem.done&&!tem.q.length&&army.filter(a=>a.k==='pri').length<df.pri)train(tem,1);
@@ -545,7 +557,7 @@ function ai(o){
 
 /* ================= sound ================= */
 function chant(u){
-  if(!actx||G.t-lastChant<1.4)return;
+  if(!AU.ctx||OPT.sound===false||G.t-lastChant<1.4)return;
   const [sx,sy]=iso(u.x,u.y);if(Math.abs(sx-cam.x)>cw/cam.z||Math.abs(sy-cam.y)>ch/cam.z)return;
   lastChant=G.t;
   try{
@@ -553,7 +565,7 @@ function chant(u){
     o.type='sawtooth';f.type='bandpass';f.Q.value=5;
     [196,262,220,247].forEach((n,i)=>{o.frequency.setValueAtTime(n,t0+i*.22);f.frequency.setValueAtTime([500,900,600,800][i],t0+i*.22)});
     g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(.16,t0+.05);g.gain.setValueAtTime(.16,t0+.8);g.gain.linearRampToValueAtTime(0,t0+.95);
-    o.connect(f).connect(g).connect(actx.destination);o.start(t0);o.stop(t0+1);
+    o.connect(f).connect(g).connect(AU.sfx);o.start(t0);o.stop(t0+1);
   }catch(e){}
 }
 
@@ -591,6 +603,7 @@ function tap(sx,sy){
   if(hit&&hit.o==='p'){
     const vs=su.filter(v=>v.k==='vil');
     if(vs.length&&isB(hit)&&!hit.done){vs.forEach(v=>v.cmd={t:'build',id:hit.id});ping(hit.x,hit.y,'#fff');return}
+    if(vs.length&&isB(hit)&&hit.done&&hit.hp<hit.mhp&&!(hit.k==='farm'&&farmFree(hit))){vs.forEach(v=>v.cmd={t:'repair',id:hit.id});ping(hit.x,hit.y,'#e8b53a');msg('Repairing the '+ST[hit.k].name.toLowerCase()+' (uses a little wood)');return}
     if(vs.length&&hit.k==='farm'&&hit.done){const v=vs.find(v=>farmFree(hit,v));if(v){v.cmd={t:'gather',id:hit.id,r:'f'};ping(hit.x,hit.y,'#fff')}else msg('That farm already has a farmer');return}
     const boats=su.filter(e=>e.k==='fish'&&e.carry),cogs=su.filter(e=>e.k==='cog');
     if(hit.k==='dock'&&hit.done&&(boats.length||cogs.length)){boats.forEach(v=>v.cmd={t:'gather',id:null,r:'f'});cogs.forEach(u=>startTrade(u,hit));ping(hit.x,hit.y,'#e8b53a');if(cogs.length)msg('Trade cogs will sail to the far river mouth and back');return}
@@ -689,13 +702,15 @@ function ui(force){
     txt='Drag to position the '+ST[placing].name.toLowerCase()+', lift your finger to place it';
     h=btn('cancel','Cancel','','main');
   }else if(one&&isB(one)){
-    txt=ST[one.k].name+(one.done?'':' · under construction');
+    txt=ST[one.k].name+(one.done?' · '+Math.ceil(one.hp)+'/'+one.mhp+' HP':' · under construction');
+    if(one.done&&one.hp<one.mhp)h+=btn('repair','Repair','uses wood','main');
     if(one.done&&TRAIN[one.k]){for(const k of TRAIN[one.k])h+=btn('train:'+k,ST[k].name,costTxt(ST[k].cost),'main'+(canPay('p',ST[k].cost)?'':' no'));txt+=(one.q.length?' · training '+one.q.length:'')+' · tap the map to set a rally point'}
     if(one.k==='farm')txt+=one.done?(farmFree(one)?' · no farmer':' · being farmed'):'';
   }else if(ents.length){
     const n={vil:0,sol:0,pri:0,fish:0,cog:0,gal:0};ents.forEach(e=>n[e.k]++);
     txt=Object.keys(n).filter(k=>n[k]).map(k=>n[k]+' '+ST[k].name.toLowerCase()+(n[k]>1?'s':'')).join(', ');
     if(one&&one.k==='pri'&&one.faith>0)txt+=' · resting before next conversion';
+    if(n.vil)txt+=' · tap a damaged building to repair it';
     if(n.vil)h+=bb('farm')+bb('store')+bb('barracks')+bb('temple')+(G.sea?bb('dock'):'');
     if(n.cog)txt+=' · tap your dock to start a trade route';
   }
@@ -710,6 +725,7 @@ $('btns').addEventListener('click',ev=>{
   if(a==='train'){const e=M.get(sel[0]);if(e)train(e,false,arg)}
   else if(a==='build'){if(canPay('p',ST[arg].cost)){placing=arg;ghost=null}else msg('Need '+costTxt(ST[arg].cost))}
   else if(a==='cancel'){placing=null;ghost=null}
+  else if(a==='repair'){const b2=M.get(sel[0]);if(b2){const vs=G.ents.filter(v=>v.o==='p'&&v.k==='vil').sort((p,q)=>(p.cmd?1:0)-(q.cmd?1:0)||D(p.x,p.y,b2.x,b2.y)-D(q.x,q.y,b2.x,b2.y)).slice(0,2);if(vs.length){vs.forEach(v=>v.cmd={t:'repair',id:b2.id});msg('Two villagers are on their way to repair it')}else msg('No villagers to repair it')}}
   else if(a==='army'){sel=G.ents.filter(e=>e.o==='p'&&isMil(e)).map(e=>e.id);if(!sel.length)msg('No soldiers, priests or galleys yet')}
   else if(a==='idle'){const idle=G.ents.filter(e=>e.o==='p'&&e.k==='vil'&&!e.cmd);if(idle.length){const v=idle[idleI++%idle.length];sel=[v.id];centerOn(v)}else msg('No idle villagers')}
   else if(a==='home'){const t=G.ents.find(e=>e.o==='p'&&e.k==='tc');if(t){centerOn(t);sel=[t.id]}}
