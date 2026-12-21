@@ -2,12 +2,15 @@
 // The build stamps a new version on every deploy, so phones pick up updates the next time they are online.
 const VERSION = '__BUILD__';
 const CACHE = 'gotthard-' + VERSION;
-const SHELL = ['./', 'index.html', 'js/core.js', 'js/art.js', 'js/audio.js', 'manifest.webmanifest',
+const SHELL = ['./', 'index.html', 'js/core.js', 'js/art.js', 'js/audio.js', 'js/net.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
-const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
+const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com', 'cdnjs.cloudflare.com', 'cdn.jsdelivr.net'];
+const LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js', 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))
+    .then(() => caches.open('gotthard-fonts').then(c => Promise.all(LIBS.map(u => c.add(new Request(u, {mode: 'cors'})).catch(() => {})))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -20,7 +23,7 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  // Fonts: keep a copy so the game looks right offline.
+  // Fonts and the QR libraries: keep a copy so they work offline.
   if (FONT_HOSTS.includes(url.hostname)) {
     e.respondWith(caches.open('gotthard-fonts').then(async c => {
       const hit = await c.match(req);

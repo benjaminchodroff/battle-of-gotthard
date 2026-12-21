@@ -1,0 +1,347 @@
+'use strict';
+/* ================= multiplayer =================
+   Phones talk directly over WebRTC data channels. Pairing swaps two codes (offer from the host, reply from the guest)
+   by QR code, AirDrop/Messages share, or copy-paste. The host phone runs the whole game; guests send their orders to it
+   and receive a stream of world updates. Nothing goes through a server, so a shared Wi-Fi or hotspot is enough. */
+const NET={role:null,name:'',gid:'',peers:[],ev:[],game:null,phase:null,last:new Map(),hostPeer:null,chat:[],sendT:0,pingT:0,seenT:0,
+  settings:{diff:'easy',size:'medium',ai:0},wake:null,cd:0,toldDead:0,pairing:null};
+const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'}]};
+const SLOTS=['p','e1','e2','e3'];
+const mpSupported=()=>typeof RTCPeerConnection!=='undefined';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- pairing codes ---------- */
+async function packCode(obj){
+  let bytes=new TextEncoder().encode(JSON.stringify(obj)),z=0;
+  if(window.CompressionStream){try{const s=new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));bytes=new Uint8Array(await new Response(s).arrayBuffer());z=1}catch(e){}}
+  let b='';for(const x of bytes)b+=String.fromCharCode(x);
+  return 'GOT'+z+btoa(b).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+async function unpackCode(code){
+  code=String(code||'').replace(/\s+/g,'');const i=code.indexOf('GOT');if(i<0)throw new Error('That is not a Battle of Gotthard code');code=code.slice(i);
+  const z=code[3]==='1',b=atob(code.slice(4).replace(/-/g,'+').replace(/_/g,'/'));let bytes=Uint8Array.from(b,c=>c.charCodeAt(0));
+  if(z){const s=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));bytes=new Uint8Array(await new Response(s).arrayBuffer())}
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+function iceDone(pc){return new Promise(r=>{if(pc.iceGatheringState==='complete')return r();const t=setTimeout(r,2500);pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(t);r()}})})}
+
+/* ---------- connections ---------- */
+function wire(peer,dc){
+  peer.dc=dc;peer.ck={};
+  dc.onopen=()=>{peer.connected=true;peer.seen=performance.now();if(NET.role==='client')rawSend(peer,{t:'hello',name:NET.name,gid:NET.gid,slot:NET.mySlot});};
+  dc.onmessage=e=>{peer.seen=performance.now();let d;try{d=JSON.parse(e.data)}catch(x){return}
+    if(d.t==='ck'){const c=peer.ck[d.id]=peer.ck[d.id]||[];c[d.i]=d.d;if(c.filter(Boolean).length===d.n){delete peer.ck[d.id];try{d=JSON.parse(c.join(''))}catch(x){return}}else return}
+    try{NET.role==='host'?hostRecv(peer,d):clientRecv(d)}catch(err){console.error(err)}};
+  dc.onclose=()=>lost(peer);
+  if(peer.pc)peer.pc.onconnectionstatechange=()=>{const s=peer.pc.connectionState;if(s==='failed'||s==='closed')lost(peer)};
+}
+function rawSend(peer,obj){
+  const dc=peer&&peer.dc;if(!dc||dc.readyState!=='open')return;
+  const s=JSON.stringify(obj);
+  try{if(s.length<15000){dc.send(s);return}
+    const id=Math.random().toString(36).slice(2,8),n=Math.ceil(s.length/15000);
+    for(let i=0;i<n;i++)dc.send(JSON.stringify({t:'ck',id,n,i,d:s.slice(i*15000,(i+1)*15000)}));}catch(e){}
+}
+NET.sendHost=obj=>rawSend(NET.hostPeer,obj);
+const bcast=obj=>NET.peers.forEach(p=>p.connected&&rawSend(p,obj));
+function lost(peer){
+  if(!peer.connected&&peer.gone)return;
+  peer.connected=false;peer.gone=true;peer.ready=false;
+  if(NET.role==='host'){
+    if(peer.kicked)return;
+    sysChat(peer.name+' lost connection');
+    if(NET.phase==='game')pauseToLobby(peer.name+' lost connection. Waiting for everyone to rejoin.');else lobbyChanged();
+  }else hostLost();
+}
+
+/* ---------- host ---------- */
+function hostStart(){
+  NET.role='host';NET.gid=Math.random().toString(36).slice(2,8);NET.peers=[];NET.chat=[];NET.phase='lobby';ME='p';
+  NET.settings={diff:OPT.diff,size:OPT.size,ai:0};
+  sysChat('Waiting room open. Tap Add a player to pair a phone.');showLobby();
+}
+async function hostOffer(peer){
+  if(peer.pc)try{peer.pc.close()}catch(e){}
+  const pc=new RTCPeerConnection(ICE);peer.pc=pc;peer.gone=false;
+  wire(peer,pc.createDataChannel('g',{ordered:true}));
+  await pc.setLocalDescription(await pc.createOffer());await iceDone(pc);
+  return packCode({k:'o',sdp:pc.localDescription.sdp,h:NET.name,slot:peer.tribe,gid:NET.gid});
+}
+async function hostAccept(peer,code){
+  const d=await unpackCode(code);if(d.k!=='a')throw new Error('That looks like a host code, not a reply code');
+  if(d.n)peer.name=d.n;await peer.pc.setRemoteDescription({type:'answer',sdp:d.sdp});
+}
+function freeSlot(){const used=new Set(NET.peers.filter(p=>!p.kicked).map(p=>p.tribe));return SLOTS.slice(1).find(s=>!used.has(s))}
+function hostRecv(peer,d){
+  if(d.t==='hello'){peer.name=String(d.name||peer.name||'Player').slice(0,20);peer.connected=true;peer.gone=false;
+    sysChat(peer.name+(peer.rejoin?' rejoined':' joined'));
+    if(NET.phase==='game'||NET.phase==='paused'){peer.needFull=true;if(NET.phase==='game')pauseToLobby(peer.name+' rejoined. Tap Ready to continue.')}
+    lobbyChanged();closePair();return}
+  if(d.t==='chat'){addChat(peer.name,String(d.text||'').slice(0,200),peer.tribe);return}
+  if(d.t==='op'){if(NET.phase==='game'&&running)applyOp(peer.tribe,d.op);return}
+  if(d.t==='ready'){peer.ready=!!d.on;lobbyChanged();return}
+  if(d.t==='away'){peer.connected=false;if(NET.phase==='game')pauseToLobby(peer.name+' left the game. Waiting for everyone to rejoin.');else lobbyChanged();return}
+  if(d.t==='back'){peer.connected=true;peer.gone=false;lobbyChanged();return}
+  if(d.t==='pausereq'){if(NET.phase==='game')pauseToLobby(peer.name+' paused the game.');return}
+}
+function lobbyState(){
+  return{t:'lobby',phase:NET.phase,gid:NET.gid,settings:NET.settings,chat:NET.chat.slice(-40),reason:NET.reason||'',cd:NET.cd,
+    players:[{tribe:'p',name:NET.name,connected:true,ready:true,host:true},...NET.peers.filter(p=>!p.kicked).map(p=>({tribe:p.tribe,name:p.name||'Pairing…',connected:!!p.connected,ready:!!p.ready}))]};
+}
+function lobbyChanged(){if(NET.role!=='host')return;const s=lobbyState();NET.peers.forEach(p=>{if(p.connected)rawSend(p,{...s,you:p.tribe})});if(!$('ov').hidden&&$('lobby'))renderLobby(s)}
+function sysChat(text){addChat('',text,null,true)}
+function addChat(from,text,tribe,sys){
+  if(!text)return;const m={from,text,tribe,sys:!!sys};
+  if(NET.role==='host'){NET.chat.push(m);if(NET.chat.length>60)NET.chat.shift();bcast({t:'chat',m})}
+  NET.localChat=NET.localChat||[];NET.localChat.push(m);if(NET.localChat.length>60)NET.localChat.shift();
+  renderChat();
+}
+function pauseToLobby(reason){
+  running=false;NET.phase='paused';NET.reason=reason;NET.peers.forEach(p=>p.ready=false);
+  sysChat(reason);releaseWake();lobbyChanged();showLobby();
+}
+function kick(peer){
+  peer.kicked=true;peer.connected=false;try{peer.pc&&peer.pc.close()}catch(e){}
+  if(G&&(NET.phase==='game'||NET.phase==='paused')&&G.humans&&G.humans[peer.tribe]){G.humans[peer.tribe]=0;G.ai[peer.tribe]=aiEntry(peer.tribe);
+    sysChat('The host removed '+peer.name+'. The computer now plays the '+TNAME[peer.tribe]+' tribe at '+(G.diff||'easy')+' difficulty.')}
+  else sysChat('The host removed '+peer.name+'.');
+  NET.peers=NET.peers.filter(p=>p!==peer);lobbyChanged();
+}
+function countdown(then){
+  NET.cd=3;lobbyChanged();
+  const tick=()=>{bcast({t:'cd',n:NET.cd});renderCountdown(NET.cd);
+    if(NET.cd<=0){NET.cd=0;then();return}NET.cd--;setTimeout(tick,1000)};
+  tick();
+}
+function hostBegin(){
+  const ps=NET.peers.filter(p=>!p.kicked&&p.connected);
+  ps.forEach((p,i)=>p.tribe=SLOTS[i+1]);NET.peers=ps;
+  OPT.diff=NET.settings.diff;OPT.size=NET.settings.size;
+  NET.game={humans:['p',...ps.map(p=>p.tribe)],ai:Math.min(NET.settings.ai,3-ps.length)};
+  if(NET.game.humans.length+NET.game.ai<2)NET.game.ai=1;
+  countdown(()=>{
+    newGame();buildTerrain();M=new Map(G.ents.map(e=>[e.id,e]));NET.last=new Map();NET.ev=[];NET.toldDead=0;
+    ps.forEach(p=>{p.needFull=true;p.ready=true});NET.phase='game';lobbyChanged();sendFrames(true);
+    hideOv();running=true;keepAwake();ui(true);drawMini();
+  });
+}
+function hostResume(){countdown(()=>{NET.phase='game';NET.reason='';bcast({t:'resume'});hideOv();running=true;keepAwake();ui(true)})}
+
+/* world updates: full state for new or returning guests, then only what changed */
+function ser(e){
+  const o={id:e.id,k:e.k,o:e.o,x:Math.round(e.x*10)/10,y:Math.round(e.y*10)/10,hp:Math.round(e.hp)};
+  if(e.mhp)o.mh=e.mhp;if(e.amt!=null)o.a=e.amt;if(e.v!=null)o.v=Math.round(e.v*100)/100;
+  if(isB(e)){o.tx=e.tx;o.ty=e.ty;o.d=e.done;o.bp=Math.round(e.bp*10)/10;o.q=e.q;o.qt=Math.round(e.qt*10)/10}
+  if(isU(e)){if(e.cmd)o.c={t:e.cmd.t,id:e.cmd.id};if(e.carry)o.ca=e.carry;if(e.face)o.f=e.face;if(e.mv)o.mv=1;if(e.work)o.w=1;
+    if(e.conv)o.cv=Math.round(e.conv*10)/10;if(e.faith)o.fa=Math.round(e.faith);if(e.away)o.aw=1;if(e.swing)o.sw=1;if(e.wanted)o.wd=e.wanted}
+  return o;
+}
+function meta(){return{seed:G.seed,N:G.N,foes:G.foes,sea:G.sea,diff:G.diff,tribes:G.tribes,bases:G.bases,humans:G.humans,size:OPT.size}}
+function sendFrames(force){
+  const cur=new Map();for(const e of G.ents)cur.set(e.id,JSON.stringify(ser(e)));
+  const ch=[],rm=[];for(const [id,s] of cur)if(NET.last.get(id)!==s)ch.push(s);for(const id of NET.last.keys())if(!cur.has(id))rm.push(id);
+  const base={T:Math.round(G.t*100)/100,res:G.res,war:G.war,dead:G.dead,humans:G.humans,over:G.over||null,ev:NET.ev};
+  const full='{"t":"full","m":'+JSON.stringify(meta())+',"s":'+JSON.stringify({...base,ev:[]})+',"e":['+[...cur.values()].join(',')+']}';
+  const delta='{"t":"s","s":'+JSON.stringify(base)+',"e":['+ch.join(',')+'],"rm":'+JSON.stringify(rm)+'}';
+  for(const p of NET.peers){if(!p.connected)continue;if(p.needFull){p.needFull=false;rawSendStr(p,full)}else if(!force)rawSendStr(p,delta)}
+  NET.last=cur;NET.ev=[];
+}
+function rawSendStr(peer,s){const dc=peer.dc;if(!dc||dc.readyState!=='open')return;try{if(s.length<15000){dc.send(s);return}
+  const id=Math.random().toString(36).slice(2,8),n=Math.ceil(s.length/15000);for(let i=0;i<n;i++)dc.send(JSON.stringify({t:'ck',id,n,i,d:s.slice(i*15000,(i+1)*15000)}))}catch(e){}}
+function netTick(dt){
+  if(!NET.role)return;
+  const now=performance.now();
+  if(NET.role==='host'){
+    NET.pingT+=dt;if(NET.pingT>1){NET.pingT=0;bcast({t:'ping'});
+      for(const p of NET.peers)if(p.connected&&now-p.seen>7000)lost(p)}
+    if((NET.phase==='game'||NET.phase==='paused')&&G){NET.sendT+=dt;if(NET.sendT>=.12||NET.peers.some(p=>p.needFull&&p.connected)){NET.sendT=0;sendFrames()}}
+  }else{
+    NET.pingT+=dt;if(NET.pingT>1){NET.pingT=0;NET.sendHost({t:'ping'})}
+    const hp=NET.hostPeer;if(hp&&hp.connected&&now-hp.seen>7000)lost(hp);
+  }
+}
+
+/* ---------- guest ---------- */
+function joinStart(){NET.role='client';NET.peers=[];NET.localChat=[];NET.phase='join';showJoin()}
+async function joinAnswer(code){
+  const d=await unpackCode(code);if(d.k!=='o')throw new Error('That looks like a reply code. Scan the host\'s code instead.');
+  if(NET.hostPeer&&NET.hostPeer.pc)try{NET.hostPeer.pc.close()}catch(e){}
+  const pc=new RTCPeerConnection(ICE);const hp=NET.hostPeer={pc,name:d.h,tribe:'p',connected:false};
+  pc.ondatachannel=e=>wire(hp,e.channel);pc.onconnectionstatechange=()=>{const s=pc.connectionState;if(s==='failed'||s==='closed')lost(hp)};
+  await pc.setRemoteDescription({type:'offer',sdp:d.sdp});await pc.setLocalDescription(await pc.createAnswer());await iceDone(pc);
+  NET.mySlot=d.slot;NET.gid=d.gid;ME=d.slot;
+  return packCode({k:'a',sdp:pc.localDescription.sdp,n:NET.name});
+}
+function clientRecv(d){
+  if(d.t==='ping')return;
+  if(d.t==='lobby'){NET.lobby=d;if(d.you)ME=d.you;NET.phase=d.phase;NET.localChat=d.chat.slice();
+    if(d.phase==='lobby'||d.phase==='paused'){running=false;releaseWake();showLobby()}else if(!$('ov').hidden&&$('lobby'))renderLobby(d);return}
+  if(d.t==='chat'){NET.localChat.push(d.m);renderChat();return}
+  if(d.t==='cd'){renderCountdown(d.n);return}
+  if(d.t==='full'){loadFull(d);return}
+  if(d.t==='s'){if(G&&G.cl)applySnap(d.s,d.e,d.rm);return}
+  if(d.t==='resume'){NET.phase='game';hideOv();running=true;keepAwake();ui(true);return}
+}
+function loadFull(d){
+  const m=d.m;setSize(m.N);OPT.size=m.size||OPT.size;
+  G={cl:1,t:0,nid:0,seed:m.seed,N:m.N,foes:m.foes,sea:m.sea,diff:m.diff,tribes:m.tribes,bases:m.bases,humans:m.humans,ents:[],res:{},war:{},dead:{},ai:{},over:null};
+  POP=[0,360,240,180][m.foes];
+  buildTiles();blk=base.slice();M=new Map();
+  applySnap(d.s,d.e,[]);rebuildGrid();
+  buildTerrain();centerHome();sel=[];placing=null;ghost=null;fx=[];arrows=[];pings=[];
+  if(NET.phase==='game'||!NET.lobby||NET.lobby.phase==='game'){NET.phase='game';hideOv();running=true;keepAwake()}
+  ui(true);drawMini();
+}
+function applySnap(s,list,rm){
+  G.t=Math.max(G.t,s.T);G.res=s.res;G.war=s.war;G.dead=s.dead;G.humans=s.humans;
+  for(const raw of list){const o=typeof raw==='string'?JSON.parse(raw):raw;let e=M.get(o.id);
+    if(!e){e={id:o.id,k:o.k,o:o.o,x:o.x,y:o.y,cmd:null,cd:0};G.ents.push(e);M.set(e.id,e);if(isB(e))gridDirty=true}
+    e.o=o.o;e.nx=o.x;e.ny=o.y;e.hp=o.hp;e.mhp=o.mh||0;if(o.a!=null)e.amt=o.a;if(o.v!=null)e.v=o.v;
+    if(isB(e)){if(e.done!==o.d)gridDirty=true;e.tx=o.tx;e.ty=o.ty;e.done=o.d;e.bp=o.bp;e.q=o.q;e.qt=o.qt}
+    if(isU(e)){e.cmd=o.c||null;e.carry=o.ca||null;e.face=o.f||e.face||1;e.mv=o.mv||0;e.work=o.w||0;e.conv=o.cv||0;e.faith=o.fa||0;e.away=o.aw||0;e.swing=o.sw?.15:0;e.wanted=o.wd||null}
+    if(D(e.x,e.y,e.nx,e.ny)>60){e.x=e.nx;e.y=e.ny}
+  }
+  if(rm.length){const r=new Set(rm);for(const id of r)if(M.get(id)&&isB(M.get(id)))gridDirty=true;G.ents=G.ents.filter(e=>!r.has(e.id));r.forEach(id=>M.delete(id))}
+  for(const ev of s.ev||[]){
+    if(ev[0]==='sfx')sfx(ev[1],ev[2],ev[3],ev[4]);
+    else if(ev[0]==='fx')fx.push(ev[1]);else if(ev[0]==='ar')arrows.push(ev[1]);
+    else if(ev[0]==='msg'&&ev[1]===ME)msg(ev[2]);
+  }
+  sel=sel.filter(id=>{const e=M.get(id);return e&&e.o===ME});
+  if(s.over&&!G.over){const al=G.tribes.filter(t=>!G.dead[t]);end(al[0]===ME?'win':'lose')}
+  else if(G.dead[ME]&&!NET.toldDead){NET.toldDead=1;msg('Your tribe has fallen. You can keep watching.')}
+}
+function clientStep(dt){
+  G.t+=dt;if(gridDirty)rebuildGrid();
+  const k=Math.min(1,dt*10);
+  for(const e of G.ents)if(e.nx!=null){e.x+=(e.nx-e.x)*k;e.y+=(e.ny-e.y)*k}
+}
+function hostLost(){
+  running=false;releaseWake();
+  overlay(`<h1 style="font-size:28px">Lost the host</h1><p>The connection to ${esc(NET.hostPeer&&NET.hostPeer.name||'the host')} dropped. Ask them to tap <b>Reconnect</b> next to your name in the waiting room, then scan their new code.</p>
+  <div style="display:grid;gap:8px;margin-top:14px"><button class="big" id="rj">Rejoin</button><button class="big alt" id="lv">Leave</button></div>`,true);
+  $('rj').onclick=()=>{NET.phase='join';showJoin(true)};$('lv').onclick=()=>leaveMp();
+}
+function leaveMp(){
+  try{NET.hostPeer&&NET.hostPeer.pc&&NET.hostPeer.pc.close()}catch(e){}
+  NET.peers.forEach(p=>{try{p.pc&&p.pc.close()}catch(e){}});
+  NET.role=null;NET.peers=[];NET.hostPeer=null;NET.phase=null;ME='p';releaseWake();closeScanner();intro(false);
+}
+document.addEventListener('visibilitychange',()=>{
+  if(!NET.role)return;
+  if(document.hidden){
+    if(NET.role==='client')NET.sendHost({t:'away'});
+    else if(NET.phase==='game')pauseToLobby('The host left the game. Waiting for everyone to rejoin.');
+  }else if(NET.role==='client'&&NET.hostPeer&&NET.hostPeer.connected)NET.sendHost({t:'back'});
+});
+async function keepAwake(){try{NET.wake=await navigator.wakeLock?.request('screen')}catch(e){}}
+function releaseWake(){try{NET.wake&&NET.wake.release()}catch(e){}NET.wake=null}
+
+/* ---------- screens ---------- */
+function myName(){try{return localStorage.getItem('bog-name')||''}catch(e){return''}}
+function mpMenu(){
+  if(!mpSupported()){msg('This browser cannot do multiplayer');return}
+  overlay(`<h1 style="font-size:30px">Multiplayer</h1><p>Play with up to 3 friends on the same Wi-Fi or hotspot. No internet needed.</p>
+  <p class="lbl">Your name</p><input id="nm" class="inp" maxlength="20" placeholder="Name" value="${esc(myName())}">
+  <div style="display:grid;gap:8px;margin:16px 0 8px"><button class="big" id="hs">Host a game</button><button class="big alt" id="jn">Join a game</button><button class="big alt" id="bk">Back</button></div>
+  <p class="dd">One phone hosts and runs the game. Everyone must be on the same network (a phone's Personal Hotspot works), or use Tailscale and text the codes to each other.</p>`,true);
+  const nm=()=>{NET.name=($('nm').value.trim()||'Player').slice(0,20);try{localStorage.setItem('bog-name',NET.name)}catch(e){}};
+  $('hs').onclick=()=>{nm();hostStart()};$('jn').onclick=()=>{nm();joinStart()};$('bk').onclick=()=>intro(false);
+}
+function codeBox(code,title){
+  return `<div class="pair"><p class="lbl">${title}</p><div class="qr" id="qr"></div>
+  <div class="row3"><button class="sm" id="cpy">Copy code</button>${navigator.share?'<button class="sm" id="shr">Share code</button>':''}</div>
+  <textarea class="inp code" readonly id="cdt">${esc(code)}</textarea></div>`;
+}
+function fillCode(code){
+  const q=$('qr');if(q){if(window.qrcode){try{const g=qrcode(0,'L');g.addData(code);g.make();q.innerHTML=g.createSvgTag({cellSize:3,margin:2,scalable:true})}catch(e){q.textContent='Code too long for a QR here, use Copy or Share.'}}else q.textContent='QR codes need one online visit to set up. Use Copy or Share for now.'}
+  $('cpy')&&($('cpy').onclick=()=>{navigator.clipboard?.writeText(code).then(()=>msg('Code copied'),()=>{$('cdt').select();msg('Select and copy the code')})});
+  $('shr')&&($('shr').onclick=()=>navigator.share({text:code}).catch(()=>{}));
+}
+function inputBox(id,label){
+  return `<div class="pair"><p class="lbl">${label}</p><div class="row3"><button class="sm" id="${id}-scan">Scan QR</button><button class="sm" id="${id}-paste">Paste</button></div>
+  <div class="scan" id="${id}-cam" hidden><video playsinline muted></video><p class="dd">Point the camera at the code</p></div>
+  <textarea class="inp code" id="${id}-txt" placeholder="…or paste the code here"></textarea><button class="big" id="${id}-go" style="width:100%;margin-top:6px">Connect</button></div>`;
+}
+function wireInput(id,onCode){
+  $(id+'-paste').onclick=async()=>{try{$(id+'-txt').value=await navigator.clipboard.readText()}catch(e){$(id+'-txt').focus();msg('Long-press the box and tap Paste')}};
+  $(id+'-scan').onclick=()=>startScanner($(id+'-cam'),code=>{$(id+'-txt').value=code;$(id+'-go').click()});
+  $(id+'-go').onclick=async()=>{const v=$(id+'-txt').value.trim();if(!v){msg('Scan or paste a code first');return}
+    $(id+'-go').disabled=true;$(id+'-go').textContent='Connecting…';try{await onCode(v)}catch(e){msg(e.message||'That code did not work');$(id+'-go').disabled=false;$(id+'-go').textContent='Connect'}};
+}
+let scan=null;
+async function startScanner(box,done){
+  closeScanner();
+  if(!window.jsQR){msg('The QR scanner needs one online visit to set up. Paste the code instead.');return}
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    box.hidden=false;const v=box.querySelector('video');v.srcObject=st;await v.play();
+    const c=document.createElement('canvas'),cx=c.getContext('2d',{willReadFrequently:true});
+    scan={st,t:setInterval(()=>{if(!v.videoWidth)return;const w=480,h=Math.round(480*v.videoHeight/v.videoWidth);c.width=w;c.height=h;cx.drawImage(v,0,0,w,h);
+      const r=jsQR(cx.getImageData(0,0,w,h).data,w,h);if(r&&r.data&&r.data.includes('GOT')){closeScanner();box.hidden=true;navigator.vibrate?.(30);done(r.data)}},250)};
+  }catch(e){msg('Camera not available. Paste the code instead.')}
+}
+function closeScanner(){if(scan){clearInterval(scan.t);scan.st.getTracks().forEach(t=>t.stop());scan=null}}
+
+function showJoin(rejoin){
+  overlay(`<h1 style="font-size:28px">${rejoin?'Rejoin':'Join a game'}</h1><p>Step 1: on the host's phone, they tap <b>${rejoin?'Reconnect':'Add a player'}</b>. Scan the code they show you, or paste it if they sent it to you.</p>
+  ${inputBox('hc',"Host's code")}<div id="reply"></div><button class="big alt" id="bk" style="margin-top:10px">Back</button>`,true);
+  wireInput('hc',async v=>{const ans=await joinAnswer(v);closeScanner();
+    $('reply').innerHTML=`<p style="margin-top:14px">Step 2: let the host scan this reply code, or send it to them. You'll join as soon as they connect it.</p>`+codeBox(ans,'Your reply code');fillCode(ans);
+    document.querySelector('#hc-go').textContent='Code accepted';});
+  $('bk').onclick=()=>leaveMp();
+}
+function showLobby(){
+  overlay(`<div id="lobby"><h1 style="font-size:28px" id="lt">Waiting room</h1><p id="lr" class="dd"></p>
+  <div id="lp"></div><div id="pairbox"></div><div id="ls"></div>
+  <div class="chat"><div id="lc" class="log"></div><form id="cf" class="crow"><input id="ci" class="inp" maxlength="200" placeholder="Message" autocomplete="off"><button class="sm" type="submit">Send</button></form></div>
+  <div id="la" style="display:grid;gap:8px;margin-top:12px"></div><p id="cdn" class="cd"></p></div>`,true);
+  $('cf').onsubmit=e=>{e.preventDefault();const v=$('ci').value.trim();if(!v)return;$('ci').value='';if(NET.role==='host')addChat(NET.name,v,'p');else NET.sendHost({t:'chat',text:v})};
+  renderLobby(NET.role==='host'?lobbyState():NET.lobby||{players:[],settings:NET.settings,phase:NET.phase});renderChat();
+}
+function renderLobby(s){
+  if(!$('lobby'))return;const host=NET.role==='host',paused=s.phase==='paused';
+  $('lt').textContent=paused?'Game paused':'Waiting room';
+  $('lr').textContent=paused?(s.reason||'')+' Everyone taps Ready, then the host resumes.':host?'Add up to 3 players. Each one scans your code, then you scan theirs.':'Waiting for the host to start the game.';
+  $('lp').innerHTML=(s.players||[]).map(p=>{const me=p.tribe===ME;const st=p.host?'Host':!p.connected?'Disconnected':paused?(p.ready?'Ready':'Not ready'):'Connected';
+    const peer=host&&NET.peers.find(q=>q.tribe===p.tribe&&!q.kicked);
+    return `<div class="trow"><i style="background:${TEAM[p.tribe][0]}"></i><div><b>${esc(p.name)}${me?' (you)':''}</b><small>${TNAME[p.tribe]} · ${st}</small></div>
+    ${peer&&!p.connected?`<button class="sm" data-rc="${p.tribe}">Reconnect</button>`:''}${peer?`<button class="sm warn" data-kk="${p.tribe}">Remove</button>`:''}</div>`}).join('');
+  const st=s.settings||NET.settings,canAdd=host&&!paused&&NET.peers.filter(p=>!p.kicked).length<3;
+  $('ls').innerHTML=host&&!paused?seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+seg2('size',['small','medium','large'],'Map size',st.size)+seg2('ai',[0,1,2,3].filter(n=>n<=3-NET.peers.filter(p=>!p.kicked).length),'Computer tribes',st.ai)
+    :`<p class="dd">${cap(st.diff)} · ${cap(st.size)} map · ${st.ai} computer tribe${st.ai===1?'':'s'}</p>`;
+  const me=(s.players||[]).find(p=>p.tribe===ME);
+  let acts='';
+  if(host){if(canAdd)acts+='<button class="big alt" id="add">Add a player</button>';
+    if(paused)acts+=`<button class="big" id="go2" ${NET.peers.every(p=>p.kicked||(p.connected&&p.ready))?'':'disabled'}>Resume game</button>`;
+    else acts+=`<button class="big" id="go2" ${NET.peers.some(p=>p.connected)?'':'disabled'}>Start game</button>`;}
+  else if(paused)acts+=`<button class="big" id="rdy">${me&&me.ready?'Ready ✓':"I'm ready"}</button>`;
+  acts+='<button class="big alt" id="lv">Leave</button>';
+  $('la').innerHTML=acts;
+  document.querySelectorAll('#ls .seg button').forEach(b=>b.onclick=()=>{const k=b.dataset.k;NET.settings[k]=k==='ai'?+b.dataset.v:b.dataset.v;lobbyChanged()});
+  document.querySelectorAll('[data-kk]').forEach(b=>b.onclick=()=>{if(b.dataset.sure){const p=NET.peers.find(q=>q.tribe===b.dataset.kk);if(p)kick(p)}else{b.dataset.sure=1;b.textContent='Tap to confirm'}});
+  document.querySelectorAll('[data-rc]').forEach(b=>b.onclick=()=>{const p=NET.peers.find(q=>q.tribe===b.dataset.rc);if(p){p.rejoin=true;openPair(p)}});
+  $('add')&&($('add').onclick=()=>{const t=freeSlot();if(!t)return;const p={tribe:t,name:'',connected:false};NET.peers.push(p);openPair(p)});
+  $('go2')&&($('go2').onclick=()=>{if(paused)hostResume();else hostBegin()});
+  $('rdy')&&($('rdy').onclick=()=>{const on=!(me&&me.ready);NET.sendHost({t:'ready',on})});
+  $('lv').onclick=()=>{if($('lv').dataset.sure)leaveMp();else{$('lv').dataset.sure=1;$('lv').textContent='Tap again to leave'}};
+  if(s.cd)renderCountdown(s.cd);
+}
+function seg2(key,vals,label,cur){return `<p class="lbl">${label}</p><div class="seg">${vals.map(v=>`<button data-k="${key}" data-v="${v}" aria-checked="${String(cur)===String(v)}">${typeof v==='number'?v:cap(v)}</button>`).join('')}</div>`}
+function renderChat(){
+  const l=$('lc');if(!l)return;const msgs=NET.role==='host'?NET.chat:(NET.localChat||[]);
+  l.innerHTML=msgs.map(m=>m.sys?`<p class="sys">${esc(m.text)}</p>`:`<p><b style="color:${m.tribe?TEAM[m.tribe][0]:'#fff'}">${esc(m.from)}:</b> ${esc(m.text)}</p>`).join('');l.scrollTop=1e6;
+}
+function renderCountdown(n){const c=$('cdn');if(c)c.textContent=n>0?'Starting in '+n+'…':''}
+async function openPair(peer){
+  const box=$('pairbox');if(!box)return;NET.pairing=peer;
+  box.innerHTML='<p class="dd">Making a code…</p>';
+  try{const code=await hostOffer(peer);if(NET.pairing!==peer)return;
+    box.innerHTML=`<p style="margin-top:12px"><b>Pairing ${peer.rejoin?esc(peer.name):'a new player'}</b> as the <span style="color:${TEAM[peer.tribe][0]}">${TNAME[peer.tribe]}</span> tribe.</p>
+    <p class="dd">1. On their phone they tap Multiplayer → ${peer.rejoin?'Rejoin':'Join'}, and scan this code (or you share it).</p>`+codeBox(code,'Your code')+
+    `<p class="dd" style="margin-top:10px">2. Then scan or paste the reply code from their phone.</p>`+inputBox('rp',"Their reply code")+'<button class="sm" id="pc" style="margin-top:6px">Cancel pairing</button>';
+    fillCode(code);wireInput('rp',async v=>{await hostAccept(peer,v);closeScanner();box.innerHTML='<p class="dd">Connecting…</p>'});
+    $('pc').onclick=()=>{if(!peer.connected&&!peer.rejoin)NET.peers=NET.peers.filter(p=>p!==peer);closePair();lobbyChanged()};
+  }catch(e){box.innerHTML='<p class="dd">Could not make a code: '+esc(e.message)+'</p>'}
+}
+function closePair(){closeScanner();NET.pairing=null;const b=$('pairbox');if(b)b.innerHTML=''}

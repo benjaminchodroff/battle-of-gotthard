@@ -68,6 +68,22 @@ button{font:inherit;color:inherit;cursor:pointer}
 .trow div{flex:1}
 .trow small{display:block;color:var(--dim)}
 .trow button{min-height:40px;border-radius:9px;border:1px solid #d8453a;background:#4a1d18;font-weight:800;padding:0 10px}
+.inp{width:100%;font:inherit;font-size:16px;color:var(--ink);background:#0c1b13;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
+.inp.code{font-size:12px;height:64px;resize:none;word-break:break-all;margin-top:6px}
+.pair{text-align:left;margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:rgba(0,0,0,.18)}
+.qr{background:#fff;border-radius:10px;padding:8px;margin:8px auto;max-width:260px;color:#222;font-size:13px;text-align:center}
+.qr svg{display:block;width:100%;height:auto}
+.row3{display:flex;gap:6px;margin-top:6px}
+.sm{min-height:40px;border-radius:9px;border:1px solid #3f7a54;background:#2c5a3d;font-weight:800;padding:0 12px;flex:1}
+.sm.warn{border-color:#d8453a;background:#4a1d18;flex:none}
+.trow .sm{flex:none}
+.scan video{width:100%;border-radius:10px;margin-top:6px;background:#000}
+.chat{margin-top:12px;text-align:left}
+.log{max-height:150px;overflow-y:auto;background:#0c1b13;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:14px}
+.log p{margin:3px 0;color:var(--ink)}.log .sys{color:var(--dim);font-style:italic}
+.crow{display:flex;gap:6px;margin-top:6px}.crow .sm{flex:none}
+.cd{font-family:Cinzel,serif;font-size:24px;color:var(--gold);min-height:30px;margin:10px 0 0}
+button:disabled{opacity:.45}
 .big:focus-visible,#panel button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 </style>
 <div id="stage">
@@ -98,7 +114,10 @@ button{font:inherit;color:inherit;cursor:pointer}
 
 <script src="js/audio.js"></script>
 <script src="js/core.js"></script>
+<script src="js/net.js"></script>
 <script src="js/art.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
 <script>
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 </script>

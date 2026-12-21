@@ -37,7 +37,9 @@ const SFX={
 const GAP={chop:.09,mine:.1,hammer:.12,clash:.07,arrow:.12,fire:.15,die:.1,crash:.3,splash:.2,pop:.2,horn:.6,chime:.5,click:.04};
 const BATTLE=new Set(['clash','arrow','fire','die','crash']);
 /* positional: plays only if the spot is on screen; off-screen fighting feeds the distant battle bed */
-function sfx(type,x,y){
+function sfx(type,x,y,owner){
+  if(typeof NET!=='undefined'&&NET.role==='host'&&NET.peers.length)NET.ev.push(['sfx',type,x,y,owner]);
+  if(owner&&owner!==ME)return;
   if(!AU.ctx||OPT.sound===false||!SFX[type]||typeof G==='undefined'||!G)return;
   let v=1;
   if(x!=null){
