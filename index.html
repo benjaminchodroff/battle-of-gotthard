@@ -84,6 +84,11 @@ button{font:inherit;color:inherit;cursor:pointer}
 .crow{display:flex;gap:6px;margin-top:6px}.crow .sm{flex:none}
 .cd{font-family:Cinzel,serif;font-size:24px;color:var(--gold);min-height:30px;margin:10px 0 0}
 button:disabled{opacity:.45}
+#prompt{position:absolute;left:8px;right:8px;top:96px;margin:auto;max-width:420px;display:grid;gap:6px;z-index:3}
+#prompt .pr{background:rgba(12,24,17,.95);border:1px solid #d8a43a;border-radius:14px;padding:10px 12px;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+#prompt p{margin:0 0 8px;font-size:14px;line-height:1.35}#prompt .left{color:var(--gold);font-weight:800}
+#prompt .prb{display:flex;gap:6px;flex-wrap:wrap}#prompt .prb button{flex:1 1 0;min-width:0;min-height:42px;border-radius:9px;border:1px solid #3f7a54;background:#2c5a3d;font-weight:800;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html,body,button,input,textarea{touch-action:manipulation}
 .big:focus-visible,#panel button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 </style>
 <div id="stage">
@@ -91,6 +96,7 @@ button:disabled{opacity:.45}
   <div id="vig"></div>
   <canvas id="mm"></canvas>
   <div id="msg"></div>
+  <div id="prompt" hidden></div>
   <div id="ov"><div class="card" id="card"></div></div>
 </div>
 
@@ -120,10 +126,13 @@ button:disabled{opacity:.45}
 <script src="js/audio.js"></script>
 <script src="js/core.js"></script>
 <script src="js/net.js"></script>
+<script src="js/sprites.js"></script>
 <script src="js/art.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
 <script>
+document.addEventListener('gesturestart',e=>e.preventDefault());document.addEventListener('dblclick',e=>e.preventDefault(),{passive:false});
+let _lt=0;document.addEventListener('touchend',e=>{const n=Date.now();if(n-_lt<320&&!e.target.closest('button,input,textarea,select,a,#cv,#mm'))e.preventDefault();_lt=n},{passive:false});
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 </script>
 </body>
