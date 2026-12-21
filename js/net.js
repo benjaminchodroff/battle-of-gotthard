@@ -6,6 +6,20 @@
 const NET={role:null,name:'',gid:'',peers:[],ev:[],game:null,phase:null,last:new Map(),hostPeer:null,chat:[],sendT:0,pingT:0,seenT:0,
   settings:{diff:'easy',size:'medium',ai:0},wake:null,cd:0,toldDead:0,pairing:null};
 const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'}]};
+NET.logs=[];
+function nlog(t){const s=Math.round(performance.now()/100)/10;NET.logs.push(s+'s '+t);if(NET.logs.length>40)NET.logs.shift();const l=$('nlog');if(l)l.textContent=NET.logs.join('\n')}
+const logBox=()=>`<details style="margin-top:10px"><summary class="dd" style="cursor:pointer">Connection details</summary><pre id="nlog" class="dd" style="white-space:pre-wrap;font-size:11px;max-height:160px;overflow:auto">${esc(NET.logs.join('\n'))}</pre></details>`;
+function candSummary(sdp){const c={host:0,mdns:0,srflx:0,relay:0};for(const l of String(sdp).split('\n')){if(!/^a=candidate/.test(l))continue;const t=(l.match(/typ (\w+)/)||[])[1];if(t==='host'){if(/\.local /.test(l))c.mdns++;else c.host++}else if(c[t]!=null)c[t]++}return 'local '+c.host+', hidden local '+c.mdns+', internet '+c.srflx}
+// Safari only shares a phone's real Wi-Fi address with WebRTC after the page has camera access.
+// Without it, phones rely on hidden ".local" names, which often fail on hotspots, so ask for the camera once up front.
+NET.primed=false;
+async function primeNet(){if(NET.primed)return;NET.primed=true;try{const st=await navigator.mediaDevices.getUserMedia({video:true});st.getTracks().forEach(t=>t.stop());nlog('camera allowed, using real Wi-Fi addresses')}catch(e){nlog('camera not allowed, falling back to hidden addresses')}}
+function watchPc(peer,pc,who){
+  pc.oniceconnectionstatechange=()=>{nlog(who+' link: '+pc.iceConnectionState);if(pc.iceConnectionState==='connected'||pc.iceConnectionState==='completed')linkType(pc,who);updPairStatus(pc.iceConnectionState)};
+  pc.onconnectionstatechange=()=>{const s=pc.connectionState;nlog(who+' connection: '+s);if(s==='failed'||s==='closed'){if(peer.connected)lost(peer);else updPairStatus('failed')}};
+}
+async function linkType(pc,who){try{const st=await pc.getStats();let pair=null;st.forEach(r=>{if(r.type==='candidate-pair'&&(r.selected||r.nominated&&r.state==='succeeded'))pair=r});if(!pair)return;const l=st.get(pair.localCandidateId),r=st.get(pair.remoteCandidateId);nlog(who+' route: '+(l&&l.candidateType)+' to '+(r&&r.candidateType)+((l&&l.candidateType)==='host'&&(r&&r.candidateType)!=='srflx'?' (direct on this network)':''))}catch(e){}}
+function updPairStatus(s){const b=$('pst');if(!b)return;b.textContent=s==='failed'?"Couldn't connect. Check both phones are on the same Wi-Fi or hotspot, then tap Reconnect or Add a player again.":s==='connected'||s==='completed'?'Connected. Joining…':s==='checking'?'Finding each other on the network…':s==='disconnected'?'Connection is unsteady, still trying…':''}
 const SLOTS=['p','e1','e2','e3'];
 const mpSupported=()=>typeof RTCPeerConnection!=='undefined';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -23,17 +37,16 @@ async function unpackCode(code){
   if(z){const s=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));bytes=new Uint8Array(await new Response(s).arrayBuffer())}
   return JSON.parse(new TextDecoder().decode(bytes));
 }
-function iceDone(pc){return new Promise(r=>{if(pc.iceGatheringState==='complete')return r();const t=setTimeout(r,2500);pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(t);r()}})})}
+function iceDone(pc){return new Promise(r=>{if(pc.iceGatheringState==='complete')return r();const t=setTimeout(r,4000);pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(t);r()}})})}
 
 /* ---------- connections ---------- */
 function wire(peer,dc){
   peer.dc=dc;peer.ck={};
-  dc.onopen=()=>{peer.connected=true;peer.seen=performance.now();if(NET.role==='client')rawSend(peer,{t:'hello',name:NET.name,gid:NET.gid,slot:NET.mySlot});};
+  dc.onopen=()=>{peer.connected=true;peer.seen=performance.now();peer.everOn=true;nlog('data channel open');if(NET.role==='client')rawSend(peer,{t:'hello',name:NET.name,gid:NET.gid,slot:NET.mySlot});};
   dc.onmessage=e=>{peer.seen=performance.now();let d;try{d=JSON.parse(e.data)}catch(x){return}
     if(d.t==='ck'){const c=peer.ck[d.id]=peer.ck[d.id]||[];c[d.i]=d.d;if(c.filter(Boolean).length===d.n){delete peer.ck[d.id];try{d=JSON.parse(c.join(''))}catch(x){return}}else return}
     try{NET.role==='host'?hostRecv(peer,d):clientRecv(d)}catch(err){console.error(err)}};
-  dc.onclose=()=>lost(peer);
-  if(peer.pc)peer.pc.onconnectionstatechange=()=>{const s=peer.pc.connectionState;if(s==='failed'||s==='closed')lost(peer)};
+  dc.onclose=()=>{nlog('data channel closed');lost(peer)};
 }
 function rawSend(peer,obj){
   const dc=peer&&peer.dc;if(!dc||dc.readyState!=='open')return;
@@ -56,20 +69,21 @@ function lost(peer){
 
 /* ---------- host ---------- */
 function hostStart(){
-  NET.role='host';NET.gid=Math.random().toString(36).slice(2,8);NET.peers=[];NET.chat=[];NET.phase='lobby';ME='p';
+  keepAwake();NET.role='host';NET.gid=Math.random().toString(36).slice(2,8);NET.peers=[];NET.chat=[];NET.phase='lobby';ME='p';
   NET.settings={diff:OPT.diff,size:OPT.size,ai:0};
   sysChat('Waiting room open. Tap Add a player to pair a phone.');showLobby();
 }
 async function hostOffer(peer){
   if(peer.pc)try{peer.pc.close()}catch(e){}
-  const pc=new RTCPeerConnection(ICE);peer.pc=pc;peer.gone=false;
-  wire(peer,pc.createDataChannel('g',{ordered:true}));
-  await pc.setLocalDescription(await pc.createOffer());await iceDone(pc);
+  await primeNet();
+  const pc=new RTCPeerConnection(ICE);peer.pc=pc;peer.gone=false;peer.seen=performance.now();
+  wire(peer,pc.createDataChannel('g',{ordered:true}));watchPc(peer,pc,'host');
+  await pc.setLocalDescription(await pc.createOffer());await iceDone(pc);nlog('my code: '+candSummary(pc.localDescription.sdp));
   return packCode({k:'o',sdp:pc.localDescription.sdp,h:NET.name,slot:peer.tribe,gid:NET.gid});
 }
 async function hostAccept(peer,code){
   const d=await unpackCode(code);if(d.k!=='a')throw new Error('That looks like a host code, not a reply code');
-  if(d.n)peer.name=d.n;await peer.pc.setRemoteDescription({type:'answer',sdp:d.sdp});
+  if(d.n)peer.name=d.n;nlog('their reply: '+candSummary(d.sdp));await peer.pc.setRemoteDescription({type:'answer',sdp:d.sdp});
 }
 function freeSlot(){const used=new Set(NET.peers.filter(p=>!p.kicked).map(p=>p.tribe));return SLOTS.slice(1).find(s=>!used.has(s))}
 function hostRecv(peer,d){
@@ -86,7 +100,7 @@ function hostRecv(peer,d){
 }
 function lobbyState(){
   return{t:'lobby',phase:NET.phase,gid:NET.gid,settings:NET.settings,chat:NET.chat.slice(-40),reason:NET.reason||'',cd:NET.cd,
-    players:[{tribe:'p',name:NET.name,connected:true,ready:true,host:true},...NET.peers.filter(p=>!p.kicked).map(p=>({tribe:p.tribe,name:p.name||'Pairing…',connected:!!p.connected,ready:!!p.ready}))]};
+    players:[{tribe:'p',name:NET.name,connected:true,ready:true,host:true},...NET.peers.filter(p=>!p.kicked).map(p=>({tribe:p.tribe,name:p.name||'New player',connected:!!p.connected,ready:!!p.ready,ever:!!p.everOn}))]};
 }
 function lobbyChanged(){if(NET.role!=='host')return;const s=lobbyState();NET.peers.forEach(p=>{if(p.connected)rawSend(p,{...s,you:p.tribe})});if(!$('ov').hidden&&$('lobby'))renderLobby(s)}
 function sysChat(text){addChat('',text,null,true)}
@@ -153,23 +167,24 @@ function netTick(dt){
   const now=performance.now();
   if(NET.role==='host'){
     NET.pingT+=dt;if(NET.pingT>1){NET.pingT=0;bcast({t:'ping'});
-      for(const p of NET.peers)if(p.connected&&now-p.seen>7000)lost(p)}
+      for(const p of NET.peers)if(p.connected&&now-p.seen>15000){nlog((p.name||'player')+' silent for 15s');lost(p)}}
     if((NET.phase==='game'||NET.phase==='paused')&&G){NET.sendT+=dt;if(NET.sendT>=.12||NET.peers.some(p=>p.needFull&&p.connected)){NET.sendT=0;sendFrames()}}
   }else{
     NET.pingT+=dt;if(NET.pingT>1){NET.pingT=0;NET.sendHost({t:'ping'})}
-    const hp=NET.hostPeer;if(hp&&hp.connected&&now-hp.seen>7000)lost(hp);
+    const hp=NET.hostPeer;if(hp&&hp.connected&&now-hp.seen>15000){nlog('host silent for 15s');lost(hp)}
   }
 }
 
 /* ---------- guest ---------- */
-function joinStart(){NET.role='client';NET.peers=[];NET.localChat=[];NET.phase='join';showJoin()}
+function joinStart(){keepAwake();NET.role='client';NET.peers=[];NET.localChat=[];NET.phase='join';showJoin()}
 async function joinAnswer(code){
   const d=await unpackCode(code);if(d.k!=='o')throw new Error('That looks like a reply code. Scan the host\'s code instead.');
   if(NET.hostPeer&&NET.hostPeer.pc)try{NET.hostPeer.pc.close()}catch(e){}
-  const pc=new RTCPeerConnection(ICE);const hp=NET.hostPeer={pc,name:d.h,tribe:'p',connected:false};
-  pc.ondatachannel=e=>wire(hp,e.channel);pc.onconnectionstatechange=()=>{const s=pc.connectionState;if(s==='failed'||s==='closed')lost(hp)};
+  await primeNet();nlog('host code: '+candSummary(d.sdp));
+  const pc=new RTCPeerConnection(ICE);const hp=NET.hostPeer={pc,name:d.h,tribe:'p',connected:false,seen:performance.now()};
+  pc.ondatachannel=e=>wire(hp,e.channel);watchPc(hp,pc,'guest');
   await pc.setRemoteDescription({type:'offer',sdp:d.sdp});await pc.setLocalDescription(await pc.createAnswer());await iceDone(pc);
-  NET.mySlot=d.slot;NET.gid=d.gid;ME=d.slot;
+  NET.mySlot=d.slot;NET.gid=d.gid;ME=d.slot;nlog('my reply: '+candSummary(pc.localDescription.sdp));
   return packCode({k:'a',sdp:pc.localDescription.sdp,n:NET.name});
 }
 function clientRecv(d){
@@ -229,12 +244,12 @@ function leaveMp(){
 }
 document.addEventListener('visibilitychange',()=>{
   if(!NET.role)return;
-  if(document.hidden){
+  if(document.hidden){nlog('app hidden');
     if(NET.role==='client')NET.sendHost({t:'away'});
     else if(NET.phase==='game')pauseToLobby('The host left the game. Waiting for everyone to rejoin.');
-  }else if(NET.role==='client'&&NET.hostPeer&&NET.hostPeer.connected)NET.sendHost({t:'back'});
+  }else{keepAwake();if(NET.role==='client'&&NET.hostPeer&&NET.hostPeer.connected)NET.sendHost({t:'back'})}
 });
-async function keepAwake(){try{NET.wake=await navigator.wakeLock?.request('screen')}catch(e){}}
+async function keepAwake(){try{if(NET.wake&&!NET.wake.released)return;NET.wake=await navigator.wakeLock?.request('screen');nlog(NET.wake?'screen will stay on':'screen lock not available')}catch(e){nlog('screen lock not available')}}
 function releaseWake(){try{NET.wake&&NET.wake.release()}catch(e){}NET.wake=null}
 
 /* ---------- screens ---------- */
@@ -285,7 +300,7 @@ function closeScanner(){if(scan){clearInterval(scan.t);scan.st.getTracks().forEa
 
 function showJoin(rejoin){
   overlay(`<h1 style="font-size:28px">${rejoin?'Rejoin':'Join a game'}</h1><p>Step 1: on the host's phone, they tap <b>${rejoin?'Reconnect':'Add a player'}</b>. Scan the code they show you, or paste it if they sent it to you.</p>
-  ${inputBox('hc',"Host's code")}<div id="reply"></div><button class="big alt" id="bk" style="margin-top:10px">Back</button>`,true);
+  ${inputBox('hc',"Host's code")}<div id="reply"></div><p class="dd" id="pst"></p><button class="big alt" id="bk" style="margin-top:10px">Back</button>${logBox()}`,true);
   wireInput('hc',async v=>{const ans=await joinAnswer(v);closeScanner();
     $('reply').innerHTML=`<p style="margin-top:14px">Step 2: let the host scan this reply code, or send it to them. You'll join as soon as they connect it.</p>`+codeBox(ans,'Your reply code');fillCode(ans);
     document.querySelector('#hc-go').textContent='Code accepted';});
@@ -295,7 +310,7 @@ function showLobby(){
   overlay(`<div id="lobby"><h1 style="font-size:28px" id="lt">Waiting room</h1><p id="lr" class="dd"></p>
   <div id="lp"></div><div id="pairbox"></div><div id="ls"></div>
   <div class="chat"><div id="lc" class="log"></div><form id="cf" class="crow"><input id="ci" class="inp" maxlength="200" placeholder="Message" autocomplete="off"><button class="sm" type="submit">Send</button></form></div>
-  <div id="la" style="display:grid;gap:8px;margin-top:12px"></div><p id="cdn" class="cd"></p></div>`,true);
+  <div id="la" style="display:grid;gap:8px;margin-top:12px"></div><p id="cdn" class="cd"></p>${logBox()}</div>`,true);
   $('cf').onsubmit=e=>{e.preventDefault();const v=$('ci').value.trim();if(!v)return;$('ci').value='';if(NET.role==='host')addChat(NET.name,v,'p');else NET.sendHost({t:'chat',text:v})};
   renderLobby(NET.role==='host'?lobbyState():NET.lobby||{players:[],settings:NET.settings,phase:NET.phase});renderChat();
 }
@@ -303,10 +318,10 @@ function renderLobby(s){
   if(!$('lobby'))return;const host=NET.role==='host',paused=s.phase==='paused';
   $('lt').textContent=paused?'Game paused':'Waiting room';
   $('lr').textContent=paused?(s.reason||'')+' Everyone taps Ready, then the host resumes.':host?'Add up to 3 players. Each one scans your code, then you scan theirs.':'Waiting for the host to start the game.';
-  $('lp').innerHTML=(s.players||[]).map(p=>{const me=p.tribe===ME;const st=p.host?'Host':!p.connected?'Disconnected':paused?(p.ready?'Ready':'Not ready'):'Connected';
+  $('lp').innerHTML=(s.players||[]).map(p=>{const me=p.tribe===ME;const st=p.host?'Host':!p.connected?(p.ever?'Disconnected':'Pairing…'):paused?(p.ready?'Ready':'Not ready'):'Connected';
     const peer=host&&NET.peers.find(q=>q.tribe===p.tribe&&!q.kicked);
     return `<div class="trow"><i style="background:${TEAM[p.tribe][0]}"></i><div><b>${esc(p.name)}${me?' (you)':''}</b><small>${TNAME[p.tribe]} · ${st}</small></div>
-    ${peer&&!p.connected?`<button class="sm" data-rc="${p.tribe}">Reconnect</button>`:''}${peer?`<button class="sm warn" data-kk="${p.tribe}">Remove</button>`:''}</div>`}).join('');
+    ${peer&&!p.connected&&p.ever?`<button class="sm" data-rc="${p.tribe}">Reconnect</button>`:''}${peer?`<button class="sm warn" data-kk="${p.tribe}">Remove</button>`:''}</div>`}).join('');
   const st=s.settings||NET.settings,canAdd=host&&!paused&&NET.peers.filter(p=>!p.kicked).length<3;
   $('ls').innerHTML=host&&!paused?seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+seg2('size',['small','medium','large'],'Map size',st.size)+seg2('ai',[0,1,2,3].filter(n=>n<=3-NET.peers.filter(p=>!p.kicked).length),'Computer tribes',st.ai)
     :`<p class="dd">${cap(st.diff)} · ${cap(st.size)} map · ${st.ai} computer tribe${st.ai===1?'':'s'}</p>`;
@@ -335,12 +350,12 @@ function renderChat(){
 function renderCountdown(n){const c=$('cdn');if(c)c.textContent=n>0?'Starting in '+n+'…':''}
 async function openPair(peer){
   const box=$('pairbox');if(!box)return;NET.pairing=peer;
-  box.innerHTML='<p class="dd">Making a code…</p>';
+  box.innerHTML='<p class="dd">Making a code… If asked, allow the camera: it scans codes and helps the phones find each other.</p>';
   try{const code=await hostOffer(peer);if(NET.pairing!==peer)return;
     box.innerHTML=`<p style="margin-top:12px"><b>Pairing ${peer.rejoin?esc(peer.name):'a new player'}</b> as the <span style="color:${TEAM[peer.tribe][0]}">${TNAME[peer.tribe]}</span> tribe.</p>
     <p class="dd">1. On their phone they tap Multiplayer → ${peer.rejoin?'Rejoin':'Join'}, and scan this code (or you share it).</p>`+codeBox(code,'Your code')+
     `<p class="dd" style="margin-top:10px">2. Then scan or paste the reply code from their phone.</p>`+inputBox('rp',"Their reply code")+'<button class="sm" id="pc" style="margin-top:6px">Cancel pairing</button>';
-    fillCode(code);wireInput('rp',async v=>{await hostAccept(peer,v);closeScanner();box.innerHTML='<p class="dd">Connecting…</p>'});
+    fillCode(code);wireInput('rp',async v=>{await hostAccept(peer,v);closeScanner();box.innerHTML='<p class="dd" id="pst">Finding each other on the network…</p>'});
     $('pc').onclick=()=>{if(!peer.connected&&!peer.rejoin)NET.peers=NET.peers.filter(p=>p!==peer);closePair();lobbyChanged()};
   }catch(e){box.innerHTML='<p class="dd">Could not make a code: '+esc(e.message)+'</p>'}
 }
