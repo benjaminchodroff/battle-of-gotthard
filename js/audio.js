@@ -5,6 +5,7 @@ function auInit(){
   if(AU.ctx){AU.ctx.resume?.();return true}
   try{
     const C=window.AudioContext||window.webkitAudioContext;if(!C)return false;
+    try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
     const c=AU.ctx=new C();
     AU.master=c.createGain();AU.master.connect(c.destination);
     AU.sfx=c.createGain();AU.sfx.gain.value=OPT.sound===false?0:.9;AU.sfx.connect(AU.master);
@@ -64,35 +65,58 @@ function battleTick(){
     for(const f of [1300,1900])tone(t,'triangle',f,0,.15,target*.25,lp);nz(t,.1,'bandpass',600,1,target*.6,lp)}
   AU.war*=.6;
 }
-/* ---------- home screen music: a gentle generative tune in D dorian ---------- */
-const MSC=[146.8,164.8,174.6,196,220,246.9,261.6,293.7,329.6,349.2,392,440];
-function pluck(t,f,v){const c=AU.ctx,o=c.createOscillator(),o2=c.createOscillator(),lp=c.createBiquadFilter(),g=c.createGain();
-  o.type='triangle';o2.type='sawtooth';o.frequency.value=f;o2.frequency.value=f*1.003;lp.type='lowpass';lp.frequency.setValueAtTime(2400,t);lp.frequency.exponentialRampToValueAtTime(500,t+.5);
-  const g2=c.createGain();g2.gain.value=.25;o2.connect(g2).connect(lp);o.connect(lp);lp.connect(g).connect(AU.music);env(g,t,.006,v,.9);o.start(t);o2.start(t);o.stop(t+1);o2.stop(t+1)}
-function drum(t,v){tone(t,'sine',95,55,.25,v,AU.music);nz(t,.08,'lowpass',500,1,v*.4,AU.music)}
+/* ---------- home screen theme: a composed 16-bar march in D minor ---------- */
+const D4=293.66,nf=s=>D4*Math.pow(2,s/12);
+// melody: [semitones from D4 (null = rest), length in eighth notes]
+const THEME_MEL=[
+ [0,2],[7,3],[5,1],[3,2], [8,4],[7,2],[5,2], [2,3],[3,1],[5,2],[10,2], [7,8],
+ [0,2],[7,3],[5,1],[3,2], [12,4],[10,2],[8,2], [7,3],[5,1],[3,2],[2,2], [0,8],
+ [3,2],[7,2],[10,4], [2,2],[5,2],[10,4], [12,3],[10,1],[8,2],[7,2], [5,6],[7,2],
+ [8,2],[7,2],[5,2],[3,2], [5,2],[3,2],[2,2],[0,2], [2,4],[7,4], [7,4],[null,4]];
+// one chord per bar: [root, third, fifth] in semitones from D4
+const CHD={Dm:[0,3,7],Bb:[-4,0,3],C:[-2,2,5],A:[-5,-1,2],F:[-9,-5,-2],Gm:[-7,-4,0]};
+const THEME_BARS=['Dm','Bb','C','A','Dm','Bb','A','Dm','F','C','Gm','C','Bb','Gm','A','A'];
+function horn(t,f,dur,v){const c=AU.ctx,o=c.createOscillator(),o2=c.createOscillator(),lp=c.createBiquadFilter(),g=c.createGain(),vib=c.createOscillator(),vg=c.createGain();
+  o.type='sawtooth';o2.type='triangle';o.frequency.value=f;o2.frequency.value=f/2;vib.frequency.value=5.2;vg.gain.value=f*.006;vib.connect(vg);vg.connect(o.frequency);
+  lp.type='lowpass';lp.Q.value=.7;lp.frequency.setValueAtTime(700,t);lp.frequency.linearRampToValueAtTime(1900,t+.08);lp.frequency.setTargetAtTime(1100,t+.1,dur*.5);
+  const g2=c.createGain();g2.gain.value=.5;o2.connect(g2).connect(lp);o.connect(lp);lp.connect(g).connect(AU.music);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.05);g.gain.setValueAtTime(v*.85,t+Math.max(.06,dur-.08));g.gain.linearRampToValueAtTime(0,t+dur+.05);
+  for(const x of [o,o2,vib]){x.start(t);x.stop(t+dur+.1)}}
+function pluck(t,f,v){const c=AU.ctx,o=c.createOscillator(),lp=c.createBiquadFilter(),g=c.createGain();
+  o.type='triangle';o.frequency.value=f;lp.type='lowpass';lp.frequency.setValueAtTime(3000,t);lp.frequency.exponentialRampToValueAtTime(600,t+.4);
+  o.connect(lp).connect(g).connect(AU.music);env(g,t,.004,v,.7);o.start(t);o.stop(t+.8)}
+function bassN(t,f,dur,v){const c=AU.ctx,o=c.createOscillator(),lp=c.createBiquadFilter(),g=c.createGain();o.type='sawtooth';o.frequency.value=f;lp.type='lowpass';lp.frequency.value=380;
+  o.connect(lp).connect(g).connect(AU.music);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.02);g.gain.setTargetAtTime(0,t+dur*.7,.06);o.start(t);o.stop(t+dur+.3)}
+function timp(t,v){tone(t,'sine',110,62,.45,v,AU.music);nz(t,.06,'lowpass',400,1,v*.5,AU.music)}
+function snare(t,v){nz(t,.09,'bandpass',2400,.8,v,AU.music);tone(t,'triangle',220,160,.05,v*.3,AU.music)}
 let drone=null;
 function musicStart(){
   if(!AU.ctx||OPT.music===false||AU.musicOn)return;
   AU.musicOn=true;const c=AU.ctx,t=c.currentTime;
-  AU.music.gain.cancelScheduledValues(t);AU.music.gain.setTargetAtTime(.5,t,1.2);
-  drone=[73.4,110].map((f,i)=>{const o=c.createOscillator(),g=c.createGain(),lfo=c.createOscillator(),lg=c.createGain();o.type='sine';o.frequency.value=f;g.gain.value=.05;lfo.frequency.value=.07+i*.03;lg.gain.value=.025;lfo.connect(lg).connect(g.gain);o.connect(g).connect(AU.music);o.start();lfo.start();return[o,lfo]});
-  AU.mNext=t+.1;AU.mStep=0;let deg=4;
+  AU.music.gain.cancelScheduledValues(t);AU.music.gain.setValueAtTime(AU.music.gain.value,t);AU.music.gain.linearRampToValueAtTime(.55,t+1.5);
+  const E=60/100/2;           // one eighth note at 100 beats per minute
+  const starts=[];let acc=0;for(const [,l] of THEME_MEL){starts.push(acc);acc+=l}
+  const LOOP=THEME_BARS.length*8;
+  AU.mNext=t+.15;AU.mStep=0;
   AU.mTimer=setInterval(()=>{
-    const beat=60/84/2;
-    while(AU.mNext<AU.ctx.currentTime+.3){
-      const s=AU.mStep%32;
-      if(s%8===0)drum(AU.mNext,.22);else if(s%8===4)drum(AU.mNext,.1);
-      const rest=(s%16>=14)||Math.random()<.18;
-      if(!rest){deg=Math.max(0,Math.min(MSC.length-1,deg+[-2,-1,-1,0,1,1,2][Math.floor(Math.random()*7)]));if(s%16===0)deg=[0,4,7][Math.floor(Math.random()*3)];
-        pluck(AU.mNext,MSC[deg],s%4===0?.16:.11);if(s%8===0)pluck(AU.mNext,MSC[deg]/2,.08)}
-      AU.mNext+=beat;AU.mStep++;
+    while(AU.mNext<AU.ctx.currentTime+.4){
+      const s=AU.mStep%LOOP,bar=Math.floor(s/8),b8=s%8,ch=CHD[THEME_BARS[bar]],tt=AU.mNext,lap=Math.floor(AU.mStep/LOOP);
+      // melody (rests for the first 4 bars of the very first pass, so the theme builds up)
+      const mi=starts.indexOf(s);if(mi>=0&&THEME_MEL[mi][0]!=null&&!(lap===0&&AU.introBars&&bar<4))horn(tt,nf(THEME_MEL[mi][0]),THEME_MEL[mi][1]*E,.11);
+      // harp arpeggio
+      const arp=[0,1,2,1,0,1,2,1][b8];pluck(tt,nf(ch[arp]+12),b8%2?.045:.065);
+      // bass on beats 1 and 3, a walk-up on the last eighth of each section
+      if(b8===0||b8===4)bassN(tt,nf(ch[b8?2:0]-24),E*3.6,.16);
+      // drums: timpani on 1, snare on 2 and 4, a roll into each 4-bar phrase
+      if(b8===0)timp(tt,bar%4===0?.32:.22);if(b8===2||b8===6)snare(tt,.06);
+      if(bar%4===3&&b8>=6){snare(tt,.08);snare(tt+E/2,.1)}
+      AU.mNext+=E;AU.mStep++;
     }
   },100);
 }
 function musicStop(){
   if(!AU.musicOn)return;AU.musicOn=false;clearInterval(AU.mTimer);
   const t=AU.ctx.currentTime;AU.music.gain.setTargetAtTime(0,t,.5);
-  const d=drone;drone=null;setTimeout(()=>d&&d.forEach(([o,l])=>{try{o.stop();l.stop()}catch(e){}}),2500);
 }
 function setSound(on){OPT.sound=on;saveOpt();if(AU.sfx)AU.sfx.gain.value=on?.9:0}
 function setMusic(on){OPT.music=on;saveOpt();if(on){auInit();if(AU.want)musicStart()}else musicStop()}

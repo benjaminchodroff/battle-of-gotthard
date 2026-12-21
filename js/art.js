@@ -226,21 +226,35 @@ function installHint(){
   return standalone?'':'<p class="dd" style="color:var(--gold)">For offline play, open this in Safari, tap Share, then Add to Home Screen.</p>';
 }
 function intro(resume){
-  overlay(`<h1>Battle of Gotthard</h1><p>Build a village, raise an army, and outlast every rival tribe.</p>
-  <ul><li><b>Drag</b> to look around, <b>pinch</b> to zoom, or tap the minimap.</li>
-  <li><b>Tap</b> a unit to select it. <b>Hold, then drag</b> to box-select a group.</li>
-  <li>Build <b>farms</b> for endless food and <b>storehouses</b> near far-off resources.</li>
-  <li>Medium and large maps have an inland <b>sea</b>. Build a <b>dock</b> on the shore for fishing boats, trade cogs that sail off the map for gold, and fire galleys.</li>
-  <li>Every tribe starts at <b>peace</b>. Use <b>Tribes</b> to declare war. A priest can quietly convert anyone, but if a soldier spots it, that tribe may strike it down.</li></ul>
-  ${resume?'':installHint()}
-  ${resume?'':seg('diff',['easy','normal','hard'],'Difficulty')+'<p class="dd" id="dd"></p>'+seg('size',['small','medium','large'],'Map size')+seg('foes',[1,2,3],'Rival tribes')+'<p class="dd" id="fd"></p>'}
-  <button class="big" id="go">${resume?'Resume battle':'Start battle'}</button>${resume||!mpSupported()?'':'<button class="big alt" id="mp" style="margin-left:8px">Multiplayer</button>'}`,true);
+  if(resume){
+    overlay(`<h1>Battle of Gotthard</h1><p>Your battle is waiting where you left it.</p>
+    <div style="display:grid;gap:8px;margin-top:16px"><button class="big" id="go">Resume battle</button><button class="big alt" id="menu">Main menu</button></div>`,true);
+    $('go').onclick=()=>{startAudio();hideOv();running=true;$('pause').textContent='Pause';ui(true);drawMini()};
+    $('menu').onclick=()=>intro(false);return;
+  }
+  overlay(`<h1>Battle of Gotthard</h1><p>Build a village, raise an army, rise through the ages and outlast every rival tribe.</p>
+  ${installHint()}
+  <div style="display:grid;gap:10px;margin-top:18px"><button class="big" id="solo">Single player</button>${mpSupported()?'<button class="big alt" id="mp">Multiplayer</button>':''}</div>`,true);
+  $('solo').onclick=()=>{startAudio();soloSetup()};
   $('mp')&&($('mp').onclick=()=>{startAudio();mpMenu()});
+}
+function soloSetup(){
+  overlay(`<h1 style="font-size:30px">Single player</h1>
+  ${seg('diff',['easy','normal','hard'],'Difficulty')}<p class="dd" id="dd"></p>${seg('size',['small','medium','large'],'Map size')}${seg('foes',[1,2,3],'Rival tribes')}<p class="dd" id="fd"></p>
+  <details style="margin:10px 0"><summary class="lbl" style="cursor:pointer">How to play</summary><ul>
+  <li><b>Drag</b> to look around, <b>pinch</b> to zoom, or tap the minimap.</li>
+  <li><b>Tap</b> a unit to select it. <b>Hold, then drag</b> to box-select a group.</li>
+  <li>Build <b>farms</b> for endless food and <b>storehouses</b> near far-off resources. <b>Fences</b> block everyone, including your own people.</li>
+  <li>Build a <b>school</b> to rise through 11 ages. Each age makes everything 12% stronger.</li>
+  <li>Medium and large maps have a <b>sea</b>: a <b>dock</b> builds fishing boats, trade cogs and fire galleys.</li>
+  <li>Every tribe starts at <b>peace</b>. Use <b>Tribes</b> to declare war, demand tribute or send gifts.</li></ul></details>
+  <div style="display:grid;gap:8px;margin-top:8px"><button class="big" id="go">Start battle</button><button class="big alt" id="bk">Back</button></div>`,true);
   const DD={easy:'Relaxed rivals. They usually declare war after 10 to 17 minutes.',normal:'Steady rivals. War usually comes after 8 to 13 minutes.',hard:'Ruthless, efficient rivals. War usually comes after 6 to 10 minutes.'};
   const refresh=()=>{document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-checked',String(OPT[b.dataset.k])===b.dataset.v));
     $('dd').textContent=DD[OPT.diff];$('fd').textContent='Population limit '+[0,360,240,180][OPT.foes]+' per tribe. Rivals also fight each other.'};
-  if(!resume){document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{OPT[b.dataset.k]=b.dataset.k==='foes'?+b.dataset.v:b.dataset.v;try{localStorage.setItem('bog-opt',JSON.stringify(OPT))}catch(e){}refresh()});refresh()}
-  $('go').onclick=()=>{startAudio();if(!resume){newGame();buildTerrain();M=new Map(G.ents.map(e=>[e.id,e]))}hideOv();running=true;$('pause').textContent='Pause';ui(true);drawMini()};
+  document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{OPT[b.dataset.k]=b.dataset.k==='foes'?+b.dataset.v:b.dataset.v;try{localStorage.setItem('bog-opt',JSON.stringify(OPT))}catch(e){}refresh()});refresh();
+  $('go').onclick=()=>{startAudio();newGame();buildTerrain();M=new Map(G.ents.map(e=>[e.id,e]));hideOv();running=true;$('pause').textContent='Pause';ui(true);drawMini()};
+  $('bk').onclick=()=>intro(false);
 }
 function diplomacy(){
   if(!G||G.over)return;
