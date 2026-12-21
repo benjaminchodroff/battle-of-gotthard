@@ -310,7 +310,8 @@ let last=performance.now(),uiT=0;
 function loop(now){
   const dt=Math.min(.05,(now-last)/1000);last=now;
   if(G){
-    if(running&&!G.over){update(dt);uiT+=dt;if(uiT>.25){uiT=0;ui();drawMini()}}
+    if(running&&!G.over){if(NET.role==='client')clientStep(dt);else update(dt);uiT+=dt;if(uiT>.25){uiT=0;ui();drawMini()}}
+    try{netTick(dt)}catch(e){console.error(e)}
     try{draw(running&&!G.over?dt:0)}catch(e){console.error(e)}
   }
   requestAnimationFrame(loop);
@@ -333,7 +334,8 @@ function intro(resume){
   <li>Every tribe starts at <b>peace</b>. Use <b>Tribes</b> to declare war. A priest can quietly convert anyone, but if a soldier spots it, that tribe may strike it down.</li></ul>
   ${resume?'':installHint()}
   ${resume?'':seg('diff',['easy','normal','hard'],'Difficulty')+'<p class="dd" id="dd"></p>'+seg('size',['small','medium','large'],'Map size')+seg('foes',[1,2,3],'Rival tribes')+'<p class="dd" id="fd"></p>'}
-  <button class="big" id="go">${resume?'Resume battle':'Start battle'}</button>`,true);
+  <button class="big" id="go">${resume?'Resume battle':'Start battle'}</button>${resume||!mpSupported()?'':'<button class="big alt" id="mp" style="margin-left:8px">Multiplayer</button>'}`,true);
+  $('mp')&&($('mp').onclick=()=>{startAudio();mpMenu()});
   const DD={easy:'Relaxed rivals. They usually declare war after 10 to 17 minutes.',normal:'Steady rivals. War usually comes after 8 to 13 minutes.',hard:'Ruthless, efficient rivals. War usually comes after 6 to 10 minutes.'};
   const refresh=()=>{document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-checked',String(OPT[b.dataset.k])===b.dataset.v));
     $('dd').textContent=DD[OPT.diff];$('fd').textContent='Population limit '+[0,360,240,180][OPT.foes]+' per tribe. Rivals also fight each other.'};
@@ -342,24 +344,28 @@ function intro(resume){
 }
 function diplomacy(){
   if(!G||G.over)return;
-  const was=running;running=false;
-  const rows=G.tribes.filter(t=>t!=='p').map(t=>{
+  const was=running;if(!NET.role)running=false;
+  const rows=G.tribes.filter(t=>t!==ME).map(t=>{
     if(G.dead[t])return `<div class="trow"><i style="background:${TEAM[t][0]};opacity:.4"></i><div><b>${TNAME[t]} tribe</b><small>Defeated</small></div></div>`;
-    const w=atWar('p',t),others=G.tribes.filter(u=>u!=='p'&&u!==t&&!G.dead[u]&&atWar(t,u)).map(u=>TNAME[u]);
+    const w=atWar(ME,t),others=G.tribes.filter(u=>u!==ME&&u!==t&&!G.dead[u]&&atWar(t,u)).map(u=>TNAME[u]);
     return `<div class="trow"><i style="background:${TEAM[t][0]}"></i><div><b>${TNAME[t]} tribe</b><small>${w?'At war with you':'At peace with you'}${others.length?' · at war with '+others.join(', '):''}</small></div>${w?'':`<button data-war="${t}">Declare war</button>`}</div>`}).join('');
   overlay(`<h1 style="font-size:28px">Tribes</h1><p>War, once declared, lasts until one side falls.</p><div style="margin:14px 0 18px">${rows}</div><button class="big" id="back">Back to battle</button>`);
-  document.querySelectorAll('[data-war]').forEach(b=>b.onclick=()=>{declare('p',b.dataset.war);hideOv();running=was});
+  document.querySelectorAll('[data-war]').forEach(b=>b.onclick=()=>{issue({a:'declare',t:b.dataset.war});hideOv();running=was});
   $('back').onclick=()=>{hideOv();running=was};
 }
 $('dip').onclick=diplomacy;
 function end(r){
   G.over=r;running=false;
   overlay(`<h1>${r==='win'?'Victory':'Defeat'}</h1><p>${r==='win'?'Every rival Town Center has fallen.':'Your Town Center has fallen.'} ${cap(G.diff||'easy')} · ${cap(OPT.size)} map · Battle time ${Math.floor(G.t/60)}:${String(Math.floor(G.t%60)).padStart(2,'0')}.</p><button class="big" id="again">Play again</button>`,true);
+  if(NET.role){$('again').textContent='Back to waiting room';$('again').onclick=()=>{if(NET.role==='host'){NET.phase='lobby';NET.peers.forEach(p=>p.ready=false);lobbyChanged()}showLobby()};return}
   $('again').onclick=()=>intro(false);
 }
 function startAudio(){auInit()}
 function pauseMenu(){
-  if(!G||G.over)return;running=false;
+  if(!G||G.over)return;
+  if(NET.role==='client'){if(NET.phase==='game'){NET.sendHost({t:'pausereq'});msg('Asking the host to pause…')}return}
+  if(NET.role==='host'){if(NET.phase==='game')pauseToLobby('The host called everyone back to the waiting room.');return}
+  running=false;
   const tg=(id,on,label)=>`<button class="big alt tog" id="${id}" aria-pressed="${on}">${label}: ${on?'On':'Off'}</button>`;
   overlay(`<h1 style="font-size:30px">Paused</h1><p>${cap(G.diff||'easy')} · ${cap(OPT.size)} map · ${Math.floor(G.t/60)}:${String(Math.floor(G.t%60)).padStart(2,'0')}</p>
   <div style="display:grid;gap:8px;margin:16px 0">${tg('snd',OPT.sound!==false,'Sound effects')}${tg('mus',OPT.music!==false,'Menu music')}</div>
