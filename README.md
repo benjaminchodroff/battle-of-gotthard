@@ -22,4 +22,4 @@ chanting priests and ships, and outlast up to three rival tribes across rivers a
 - `js/core.js` – game rules, simulation, computer players, input
 - `js/art.js` – terrain and sprite drawing, menus
 - `sw.js` + `manifest.webmanifest` – offline install
-- `icons/*.png.b64` – app icons (decoded by the deploy workflow)
+- `icons/icon.svg` – app icon (the deploy workflow renders the PNG sizes)
