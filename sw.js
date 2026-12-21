@@ -2,7 +2,7 @@
 // The build stamps a new version on every deploy, so phones pick up updates the next time they are online.
 const VERSION = '__BUILD__';
 const CACHE = 'gotthard-' + VERSION;
-const SHELL = ['./', 'index.html', 'js/core.js', 'js/art.js', 'manifest.webmanifest',
+const SHELL = ['./', 'index.html', 'js/core.js', 'js/art.js', 'js/audio.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 

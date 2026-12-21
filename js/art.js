@@ -316,8 +316,8 @@ function loop(now){
   requestAnimationFrame(loop);
 }
 
-function overlay(html){$('card').innerHTML=html;$('ov').hidden=false;$('app').classList.add('menu')}
-function hideOv(){$('ov').hidden=true;$('app').classList.remove('menu')}
+function overlay(html,music){$('card').innerHTML=html;$('ov').hidden=false;$('app').classList.add('menu');AU.want=!!music;if(music)musicStart();else musicStop()}
+function hideOv(){$('ov').hidden=true;$('app').classList.remove('menu');AU.want=false;musicStop()}
 const cap=s=>s[0].toUpperCase()+s.slice(1);
 function seg(key,vals,label,fmt){return `<p class="lbl">${label}</p><div class="seg" role="radiogroup" aria-label="${label}">${vals.map(v=>`<button role="radio" data-k="${key}" data-v="${v}" aria-checked="${String(OPT[key])===String(v)}">${fmt?fmt(v):cap(String(v))}</button>`).join('')}</div>`}
 function installHint(){
@@ -333,7 +333,7 @@ function intro(resume){
   <li>Every tribe starts at <b>peace</b>. Use <b>Tribes</b> to declare war. A priest can quietly convert anyone, but if a soldier spots it, that tribe may strike it down.</li></ul>
   ${resume?'':installHint()}
   ${resume?'':seg('diff',['easy','normal','hard'],'Difficulty')+'<p class="dd" id="dd"></p>'+seg('size',['small','medium','large'],'Map size')+seg('foes',[1,2,3],'Rival tribes')+'<p class="dd" id="fd"></p>'}
-  <button class="big" id="go">${resume?'Resume battle':'Start battle'}</button>`);
+  <button class="big" id="go">${resume?'Resume battle':'Start battle'}</button>`,true);
   const DD={easy:'Relaxed rivals. They usually declare war after 10 to 17 minutes.',normal:'Steady rivals. War usually comes after 8 to 13 minutes.',hard:'Ruthless, efficient rivals. War usually comes after 6 to 10 minutes.'};
   const refresh=()=>{document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-checked',String(OPT[b.dataset.k])===b.dataset.v));
     $('dd').textContent=DD[OPT.diff];$('fd').textContent='Population limit '+[0,360,240,180][OPT.foes]+' per tribe. Rivals also fight each other.'};
@@ -354,11 +354,22 @@ function diplomacy(){
 $('dip').onclick=diplomacy;
 function end(r){
   G.over=r;running=false;
-  overlay(`<h1>${r==='win'?'Victory':'Defeat'}</h1><p>${r==='win'?'Every rival Town Center has fallen.':'Your Town Center has fallen.'} ${cap(G.diff||'easy')} · ${cap(OPT.size)} map · Battle time ${Math.floor(G.t/60)}:${String(Math.floor(G.t%60)).padStart(2,'0')}.</p><button class="big" id="again">Play again</button>`);
+  overlay(`<h1>${r==='win'?'Victory':'Defeat'}</h1><p>${r==='win'?'Every rival Town Center has fallen.':'Your Town Center has fallen.'} ${cap(G.diff||'easy')} · ${cap(OPT.size)} map · Battle time ${Math.floor(G.t/60)}:${String(Math.floor(G.t%60)).padStart(2,'0')}.</p><button class="big" id="again">Play again</button>`,true);
   $('again').onclick=()=>intro(false);
 }
-function startAudio(){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume()}catch(e){}}
-$('pause').onclick=()=>{if(!G||G.over)return;if(running){running=false;$('pause').textContent='Resume';msg('Paused')}else{startAudio();running=true;hideOv();$('pause').textContent='Pause'}};
+function startAudio(){auInit()}
+function pauseMenu(){
+  if(!G||G.over)return;running=false;
+  const tg=(id,on,label)=>`<button class="big alt tog" id="${id}" aria-pressed="${on}">${label}: ${on?'On':'Off'}</button>`;
+  overlay(`<h1 style="font-size:30px">Paused</h1><p>${cap(G.diff||'easy')} · ${cap(OPT.size)} map · ${Math.floor(G.t/60)}:${String(Math.floor(G.t%60)).padStart(2,'0')}</p>
+  <div style="display:grid;gap:8px;margin:16px 0">${tg('snd',OPT.sound!==false,'Sound effects')}${tg('mus',OPT.music!==false,'Menu music')}</div>
+  <div style="display:flex;gap:8px;justify-content:center"><button class="big" id="res">Resume</button><button class="big alt" id="quit">Quit to menu</button></div>`,true);
+  $('snd').onclick=()=>{setSound(OPT.sound===false);pauseMenu()};
+  $('mus').onclick=()=>{setMusic(OPT.music===false);pauseMenu()};
+  $('res').onclick=()=>{hideOv();running=true};
+  $('quit').onclick=()=>{$('quit').textContent='Tap again to quit';$('quit').onclick=()=>intro(false)};
+}
+$('pause').onclick=pauseMenu;
 
 function start(d){
   fit();
