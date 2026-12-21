@@ -48,6 +48,7 @@ function applyOp(o,op){
     if(first){gridDirty=true;let vs=(op.vils||[]).map(id=>M.get(id)).filter(v=>v&&v.o===o&&v.k==='vil');if(!vs.length){const v=nearest(first,e=>e.o===o&&e.k==='vil');if(v)vs=[v]}vs.forEach(v=>v.cmd={t:'build',id:first.id})}}
   else if(op.a==='rally'){const b=M.get(op.b);if(b&&b.o===o)b.rally=op.r}
   else if(op.a==='declare'){if(G.tribes.includes(op.t))startWar(o,op.t)}
+  else if(op.a==='egg'){if(String(op.code)==='2001'&&!G.dead[o]){const goal=9;if((G.age[o]||0)<goal){while((G.age[o]||0)<goal)advance(o);for(const t of G.tribes)if(t!==o)tell(t,'The '+TNAME[o]+' tribe leapt straight into the Space Age!')}}}
   else if(op.a==='del'){for(const id of (op.ids||[]).slice(0,400)){const e=M.get(id);if(e&&e.o===o&&e.k!=='tc'&&!isR(e)){e.hp=0;if(isB(e))gridDirty=true}}}
   else if(op.a==='answer')answerPend(o,op.id,op.choice,op.amt);
   else if(op.a==='demand'){if(G.tribes.includes(op.t))demandTribute(o,op.t,Math.max(10,op.amt|0))}
@@ -73,6 +74,7 @@ function tap(sx,sy){
     const boats=su.filter(e=>e.k==='fish'&&e.carry),cogs=su.filter(e=>e.k==='cog');
     if(hit.k==='dock'&&hit.done&&(boats.length||cogs.length)){boats.forEach(v=>O(v,{t:'gather',id:null,r:'f'}));cogs.forEach(u=>O(u,tradeCmd(hit)));ordList(L);ping(hit.x,hit.y,'#e8b53a');if(cogs.length)msg('Trade cogs will sail to the far river mouth and back');return}
     if(vs.length&&ST[hit.k].drop&&hit.done&&vs.some(v=>v.carry)){vs.forEach(v=>{if(v.carry)O(v,{t:'gather',id:null,r:v.carry.r})});ordList(L);return}
+    if(hit.k==='tc'&&hit.o===ME){const now=performance.now();eggTaps=(now-eggT<900?eggTaps:0)+1;eggT=now;if(eggTaps>=5){eggTaps=0;eggPrompt();return}}else eggTaps=0;
     sel=[hit.id];focusT=null;ui(true);return;
   }
   if(!su.length){
@@ -152,6 +154,16 @@ function mmMove(ev){const r=mm.getBoundingClientRect();cam.x=(ev.clientX-r.left-
 mm.addEventListener('pointerdown',ev=>{if(!running)return;mm.setPointerCapture(ev.pointerId);mmMove(ev);mm.onpointermove=mmMove});
 mm.addEventListener('pointerup',()=>mm.onpointermove=null);
 
+/* ---------- easter egg: tap your Town Center five times quickly, then enter 2001 ---------- */
+let eggTaps=0,eggT=0;
+function eggPrompt(){
+  const el=$('prompt');if(!el)return;el.hidden=false;lastPr='egg';
+  el.innerHTML='<div class="pr"><p>The elders whisper: what year is the odyssey?</p><div class="prb"><input id="eggin" class="inp" inputmode="numeric" maxlength="6" style="flex:2 1 0;min-width:0;margin:0" placeholder="Code"><button id="eggok">Enter</button><button id="eggx">Cancel</button></div></div>';
+  const close=()=>{el.innerHTML='';el.hidden=true;lastPr=null};
+  $('eggin').focus();
+  $('eggok').onclick=()=>{const v=$('eggin').value.trim();close();if(v==='2001')issue({a:'egg',code:v});else msg('Nothing happens.')};
+  $('eggx').onclick=close;
+}
 /* ================= panel ================= */
 let lastHtml='',idleI=0,focusT=null,lastPr=null,delAsk=false;
 function ui(force){
@@ -208,7 +220,7 @@ function ui(force){
   if(force||h!==lastHtml){lastHtml=h;$('btns').innerHTML=h}
 }
 function renderPrompts(){
-  const el=$('prompt');if(!el)return;
+  const el=$('prompt');if(!el||lastPr==='egg')return;
   const list=(G.pend||[]).filter(p=>p.who===ME),g=Math.floor((G.res[ME]||{}).g||0);
   const key=list.map(p=>p.id+':'+Math.ceil(p.until-G.t)+':'+(g>=(p.amt||0))).join('|');
   if(key===lastPr)return;lastPr=key;
@@ -221,7 +233,7 @@ function renderPrompts(){
     else if(p.kind==='demand'){t=`The <b style="color:${TEAM[p.a][0]}">${n}</b> tribe demands <b>${p.amt} gold</b>.`;b=B('pay','Pay',0,g<p.amt)+B('no','Refuse')}
     return `<div class="pr"><p>${t} <span class="left">${left}s</span></p><div class="prb">${b}</div></div>`}).join('');
 }
-document.addEventListener('click',ev=>{const b=ev.target.closest('#prompt button');if(!b)return;issue({a:'answer',id:+b.dataset.pid,choice:b.dataset.ch,amt:+b.dataset.amt});lastPr=null;b.closest('.pr').remove();if(!$('prompt').children.length)$('prompt').hidden=true;
+document.addEventListener('click',ev=>{const b=ev.target.closest('#prompt button');if(!b||!b.dataset.pid)return;issue({a:'answer',id:+b.dataset.pid,choice:b.dataset.ch,amt:+b.dataset.amt});lastPr=null;b.closest('.pr').remove();if(!$('prompt').children.length)$('prompt').hidden=true;
   if(!NET.role||NET.role==='host')setTimeout(()=>ui(true),0)});
 function centerOn(e){const [sx,sy]=iso(e.x,e.y);cam.x=sx;cam.y=sy;clampCam()}
 $('btns').addEventListener('click',ev=>{
