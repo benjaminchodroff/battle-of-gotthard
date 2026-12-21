@@ -14,10 +14,12 @@ const ST={
   store:{hp:200,n:2,b:1,cost:{w:80},bt:12,drop:1,name:'Storehouse'},
   farm:{hp:100,n:3,b:1,cost:{w:60},bt:8,walk:1,res:'f',name:'Farm'},
   dock:{hp:250,n:2,b:1,cost:{w:100},bt:15,wdrop:1,coast:1,name:'Dock'},
+  tower:{hp:350,n:2,b:1,cost:{w:100,g:25},bt:20,rng:85,atk:5,cd:1.4,name:'Watchtower'},
+  fence:{hp:160,n:1,b:1,cost:{w:5},bt:3,name:'Fence'},
   fish:{hp:60,spd:26,cost:{w:60},t:8,r:6,ship:1,name:'Fishing boat'},
   cog:{hp:80,spd:24,cost:{w:100},t:12,r:7,ship:1,name:'Trade cog'},
   gal:{hp:120,spd:25,atk:6,rng:55,cd:1.6,sight:85,cost:{w:120,g:40},t:14,r:7,ship:1,name:'Fire galley'},
-  shoal:{r:6,amt:250,res:'f',name:'Fish'},
+  shoal:{r:6,amt:1e9,res:'f',name:'Fish'},
   tree:{r:4,amt:100,res:'w',name:'Tree'},
   bush:{r:4,amt:150,res:'f',name:'Berry bush'},
   gold:{r:6,amt:400,res:'g',name:'Gold mine'}
@@ -30,18 +32,19 @@ const RESC={f:'#d9473b',w:'#8b5a2b',g:'#e8b53a'};
 const RN={f:'food',w:'wood',g:'gold'};
 const SIZES={small:64,medium:96,large:128};
 const DIFF={
-  easy:{fish:2,cogs:1,gals:1,tick:3,vil:12,c0:2,cs:120,first:720,gap:180,minW:4,def:100,busy:.5,gm:.8,pri:1,temple:300,covert:0},
-  normal:{fish:3,cogs:2,gals:2,tick:2,vil:15,c0:3,cs:65,first:540,gap:140,minW:5,def:130,busy:.75,gm:.9,pri:2,temple:220,covert:1},
-  hard:{fish:4,cogs:2,gals:4,tick:1,vil:18,c0:3,cs:45,first:420,gap:110,minW:6,def:150,busy:1,gm:1,pri:3,temple:160,covert:1}};
+  easy:{towers:1,fish:2,cogs:1,gals:1,tick:3,vil:12,c0:2,cs:120,first:720,gap:180,minW:4,def:100,busy:.5,gm:.8,pri:1,temple:300,covert:0},
+  normal:{towers:2,fish:3,cogs:2,gals:2,tick:2,vil:15,c0:3,cs:65,first:540,gap:140,minW:5,def:130,busy:.75,gm:.9,pri:2,temple:220,covert:1},
+  hard:{towers:3,fish:4,cogs:2,gals:4,tick:1,vil:18,c0:3,cs:45,first:420,gap:110,minW:6,def:150,busy:1,gm:1,pri:3,temple:160,covert:1}};
 const DF=()=>DIFF[G.diff]||DIFF.easy;
 const OPT={diff:'easy',size:'medium',foes:1};
 try{const o=JSON.parse(localStorage.getItem('bog-opt')||'{}');Object.assign(OPT,o)}catch(e){}
 
-const cv=document.getElementById('cv'),ctx=cv.getContext('2d'),mm=document.getElementById('mm'),mctx=mm.getContext('2d');
+const cv=document.getElementById('cv'),mm=document.getElementById('mm'),mctx=mm.getContext('2d');
 const $=id=>document.getElementById(id);
+let ctx=cv.getContext('2d');
 let ME='p',G,M=new Map(),sel=[],placing=null,ghost=null,running=false,cw=1,ch=1,dpr=1,fx=[],arrows=[],pings=[],actx=null,lastChant=-9;
 let cam={x:0,y:0,z:1.1},terr=null,mini=null,tile=null,base=null,blk=null,gridDirty=true,TSC=1.5;
-let gS,came,shut,BK=null,BW=0,mouths=[],SEA=null;const CH=60;
+let FG=null,gS,came,shut,BK=null,BW=0,mouths=[],SEA=null;const CH=60;
 
 const isU=e=>!!ST[e.k].spd;
 const isShip=e=>!!ST[e.k].ship;
@@ -50,6 +53,7 @@ const isB=e=>!!ST[e.k].b;
 const isR=e=>e.o==='n';
 const alive=e=>isR(e)?e.amt>0:e.hp>0;
 const D=(ax,ay,bx,by)=>Math.hypot(ax-bx,ay-by);
+const TIX={p:1,e1:2,e2:3,e3:4};
 const wkey=(a,b)=>a<b?a+'|'+b:b+'|'+a;
 const atWar=(a,b)=>!!G.war[wkey(a,b)];
 const canHit=(a,b)=>b.o!=='n'&&b.o!==a.o&&!G.dead[b.o]&&!b.away&&(atWar(a.o,b.o)||(b.wanted&&b.wanted[a.o]>G.t));
@@ -91,11 +95,11 @@ function buildTiles(){
   if(G.sea){const c=(N-1)/2;SEA={x:(c+.5)*TS,y:(c+.5)*TS,r:.16*N*TS}}else SEA=null;
 }
 const tileOf=v=>Math.floor(v/TS);
-function free(i,j,nv){return i>=0&&j>=0&&i<N&&j<N&&(nv?tile[j*N+i]>=2:!blk[j*N+i])}
-function freeAt(x,y,nv){return free(tileOf(x),tileOf(y),nv)}
+function free(i,j,nv,o){if(i<0||j<0||i>=N||j>=N)return false;const id=j*N+i;if(nv)return tile[id]>=2;if(blk[id])return false;const f=FG&&FG[id];return !f||(o&&f===TIX[o])}
+function freeAt(x,y,nv,o){return free(tileOf(x),tileOf(y),nv,o)}
 function rebuildGrid(){
-  blk=base.slice();
-  for(const e of G.ents)if(isB(e)&&!ST[e.k].walk&&e.hp>0){const n=ST[e.k].n;for(let j=0;j<n;j++)for(let i=0;i<n;i++)blk[(e.ty+j)*N+e.tx+i]=1}
+  blk=base.slice();FG=new Uint8Array(N*N);
+  for(const e of G.ents)if(isB(e)&&!ST[e.k].walk&&e.hp>0){if(e.k==='fence'){FG[e.ty*N+e.tx]=TIX[e.o];continue}const n=ST[e.k].n;for(let j=0;j<n;j++)for(let i=0;i<n;i++)blk[(e.ty+j)*N+e.tx+i]=1}
   gridDirty=false;
 }
 
@@ -144,8 +148,8 @@ function newGame(){
     for(let i=0;i<3;i++){const [x,y]=L(f,36,(i-1)*12);add('vil',t,x,y)}
     const [sx,sy]=L(f,40,60);add('sol',t,sx,sy);
   }
-  if(SEA){for(const t of ids){const f=frame(t);for(let q=0;q<3;q++){const a=SEA.r-35-q*14,bb=(q-1)*45;const x=SEA.x-f.v[0]*a+f.p[0]*bb,y=SEA.y-f.v[1]*a+f.p[1]*bb;if(tile[tileOf(y)*N+tileOf(x)]===3)add('shoal','n',x,y)}}
-    for(let q=0;q<6;q++){const a=R()*6.28,r=R()*SEA.r*.6,x=SEA.x+Math.cos(a)*r,y=SEA.y+Math.sin(a)*r;if(tile[tileOf(y)*N+tileOf(x)]===3)add('shoal','n',x,y)}}
+  if(SEA){for(const t of ids){const f=frame(t);for(let q=0;q<5;q++){const a=SEA.r-28-(q%2)*16,bb=(q-2)*32;const x=SEA.x-f.v[0]*a+f.p[0]*bb,y=SEA.y-f.v[1]*a+f.p[1]*bb;if(tile[tileOf(y)*N+tileOf(x)]===3)add('shoal','n',x,y)}}
+    for(let q=0;q<12;q++){const a=R()*6.28,r=R()*SEA.r*.75,x=SEA.x+Math.cos(a)*r,y=SEA.y+Math.sin(a)*r;if(tile[tileOf(y)*N+tileOf(x)]===3)add('shoal','n',x,y)}}
   const resPts=G.ents.filter(isR).map(e=>[e.x,e.y]);
   for(let j=0;j<N;j++)for(let i=0;i<N;i++){
     if(tile[j*N+i])continue;
@@ -188,7 +192,12 @@ function nearest(a,pred,max=1e9){
 const popOf=o=>G.ents.reduce((n,e)=>n+(e.o===o&&isU(e)?1:0)+(e.o===o&&isB(e)?e.q.length:0),0);
 const canPay=(o,c)=>Object.keys(c).every(r=>G.res[o][r]>=c[r]);
 const pay=(o,c)=>{for(const r in c)G.res[o][r]-=c[r]};
-const costTxt=c=>Object.keys(c).map(r=>c[r]+' '+RN[r]).join(' · ');
+const SHORT={store:'Store',tower:'Tower',fish:'Fisher',cog:'Cog',gal:'Galley',vil:'Villager',sol:'Soldier',pri:'Priest'};
+const costHtml=c=>Object.keys(c).map(r=>`<b style="color:${RESC[r]}">●</b>${c[r]}`).join(' ');
+const UIC={x:'<svg viewBox="0 0 24 24" class="ic"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>',
+  swords:'<svg viewBox="0 0 24 24" class="ic"><path d="M4 4l11 11M20 4L9 15" stroke="#d7dbe0" stroke-width="2.4" stroke-linecap="round"/><path d="M13 17l4-4M7 13l4 4M5 19l3-3M19 19l-3-3" stroke="#c9a24f" stroke-width="2.4" stroke-linecap="round"/></svg>',
+  hammer:'<svg viewBox="0 0 24 24" class="ic"><path d="M13 9L5 19" stroke="#9a6a3a" stroke-width="3" stroke-linecap="round"/><path d="M10 5l6-2 5 5-2 2-3-1-2 2-3-3 1-2z" fill="#d7dbe0"/></svg>'};
+const costTxt=c=>Object.keys(c).map(r=>c[r]+(c[r]>=10&&Object.keys(c).length>1?RN[r][0]:' '+RN[r])).join(' ');
 function msg(t){const m=$('msg');m.textContent=t;m.classList.add('on');clearTimeout(msg.h);msg.h=setTimeout(()=>m.classList.remove('on'),3200)}
 const farmFree=(f,u)=>!G.ents.some(v=>v!==u&&v.k==='vil'&&v.cmd&&v.cmd.t==='gather'&&v.cmd.id===f.id);
 const isSrc=(e,r,u)=>isShip(u)?e.k==='shoal':((e.o==='n'&&e.k!=='shoal'&&ST[e.k].res===r)||(r==='f'&&e.k==='farm'&&e.o===u.o&&e.done&&farmFree(e,u)));
@@ -240,19 +249,19 @@ function spiralB(k,o,x,y,maxR=14){
 }
 
 /* ================= pathfinding ================= */
-function los(x0,y0,x1,y1,nv){const dx=x1-x0,dy=y1-y0,d=Math.hypot(dx,dy);if(d<1)return true;const px=-dy/d*3,py=dx/d*3,n=Math.ceil(d/3);for(let k=1;k<=n;k++){const t=k/n,x=x0+dx*t,y=y0+dy*t;if(!freeAt(x,y,nv)||!freeAt(x+px,y+py,nv)||!freeAt(x-px,y-py,nv))return false}return true}
-function nearFree(i,j,fi,fj,nv){
-  if(free(i,j,nv))return[i,j];
+function los(x0,y0,x1,y1,nv,o){const dx=x1-x0,dy=y1-y0,d=Math.hypot(dx,dy);if(d<1)return true;const px=-dy/d*3,py=dx/d*3,n=Math.ceil(d/3);for(let k=1;k<=n;k++){const t=k/n,x=x0+dx*t,y=y0+dy*t;if(!freeAt(x,y,nv,o)||!freeAt(x+px,y+py,nv,o)||!freeAt(x-px,y-py,nv,o))return false}return true}
+function nearFree(i,j,fi,fj,nv,o){
+  if(free(i,j,nv,o))return[i,j];
   let best=null,bd=1e9;
   for(let r=1;r<(nv?14:8)&&!best;r++)for(let dj=-r;dj<=r;dj++)for(let di=-r;di<=r;di++){
-    if(Math.max(Math.abs(di),Math.abs(dj))!==r||!free(i+di,j+dj,nv))continue;
+    if(Math.max(Math.abs(di),Math.abs(dj))!==r||!free(i+di,j+dj,nv,o))continue;
     const d=Math.hypot(i+di-fi,j+dj-fj)+r*2;if(d<bd){bd=d;best=[i+di,j+dj]}
   }
   return best;
 }
-function astar(x0,y0,x1,y1,nv){
+function astar(x0,y0,x1,y1,nv,o){
   let si=tileOf(x0),sj=tileOf(y0);
-  const st=nearFree(si,sj,si,sj,nv),gl=nearFree(tileOf(x1),tileOf(y1),si,sj,nv);
+  const st=nearFree(si,sj,si,sj,nv,o),gl=nearFree(tileOf(x1),tileOf(y1),si,sj,nv,o);
   if(!st||!gl)return null;[si,sj]=st;const gi=gl[0],gj=gl[1],goal=gj*N+gi,start=sj*N+si;
   gS.fill(1e9);came.fill(-1);shut.fill(0);
   const h=i=>{const dx=Math.abs(i%N-gi),dy=Math.abs((i/N|0)-gj);return dx+dy-.59*Math.min(dx,dy)};
@@ -264,8 +273,8 @@ function astar(x0,y0,x1,y1,nv){
     const [,c]=pop();if(shut[c])continue;shut[c]=1;if(c===goal){found=true;break}
     const ci=c%N,cj=c/N|0;
     for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){
-      if(!di&&!dj)continue;const ni=ci+di,nj=cj+dj;if(!free(ni,nj,nv))continue;
-      if(di&&dj&&(!free(ci+di,cj,nv)||!free(ci,cj+dj,nv)))continue;
+      if(!di&&!dj)continue;const ni=ci+di,nj=cj+dj;if(!free(ni,nj,nv,o))continue;
+      if(di&&dj&&(!free(ci+di,cj,nv,o)||!free(ci,cj+dj,nv,o)))continue;
       const n=nj*N+ni,g=gS[c]+(di&&dj?1.41:1);
       if(g<gS[n]){gS[n]=g;came[n]=c;push([g+h(n),n])}
     }
@@ -274,7 +283,7 @@ function astar(x0,y0,x1,y1,nv){
   const pts=[];for(let c=goal;c!==start&&c>=0;c=came[c])pts.push({x:(c%N)*TS+5,y:(c/N|0)*TS+5});
   pts.reverse();
   const out=[];let px=x0,py=y0;
-  for(let i=0;i<pts.length;i++){if(i===pts.length-1||!los(px,py,pts[i+1].x,pts[i+1].y,nv)){out.push(pts[i]);px=pts[i].x;py=pts[i].y}}
+  for(let i=0;i<pts.length;i++){if(i===pts.length-1||!los(px,py,pts[i+1].x,pts[i+1].y,nv,o)){out.push(pts[i]);px=pts[i].x;py=pts[i].y}}
   return out;
 }
 function step(u,x,y,reach,dt){
@@ -283,17 +292,18 @@ function step(u,x,y,reach,dt){
   let tx=x,ty=y,lim=d-reach;
   u.lt=(u.lt||0)-dt;
   if(u.path||u.lt<=0){
-    if(u.lt<=0){u.lt=.35;u.clear=los(u.x,u.y,x,y,nv)}
+    if(u.lt<=0){u.lt=.35;u.clear=los(u.x,u.y,x,y,nv,u.o)}
     if(!u.clear){
-      if(!u.path||!u.pg||D(u.pg.x,u.pg.y,x,y)>14){u.path=astar(u.x,u.y,x,y,nv)||[];u.pg={x,y}}
+      if(!u.path||!u.pg||D(u.pg.x,u.pg.y,x,y)>14){{const pa=astar(u.x,u.y,x,y,nv,u.o);if(!pa&&!nv)u.noPath=G.t;u.path=pa||[]}u.pg={x,y}}
       while(u.path.length&&D(u.path[0].x,u.path[0].y,u.x,u.y)<3)u.path.shift();
       if(u.path.length){tx=u.path[0].x;ty=u.path[0].y;lim=1e9}
     }else u.path=null;
   }
   const dx=tx-u.x,dy=ty-u.y,dd=Math.hypot(dx,dy)||1,s=Math.min(lim,ST[u.k].spd*dt),nx=u.x+dx/dd*s,ny=u.y+dy/dd*s;
-  if(!freeAt(u.x,u.y,nv)||freeAt(nx,ny,nv)){u.x=nx;u.y=ny}
-  else if(freeAt(nx,u.y,nv)&&Math.abs(dx)>.05)u.x+=Math.sign(dx)*s;
-  else if(freeAt(u.x,ny,nv)&&Math.abs(dy)>.05)u.y+=Math.sign(dy)*s;
+  const o2=u.o;
+  if(!freeAt(u.x,u.y,nv,o2)||freeAt(nx,ny,nv,o2)){u.x=nx;u.y=ny}
+  else if(freeAt(nx,u.y,nv,o2)&&Math.abs(dx)>.05)u.x+=Math.sign(dx)*s;
+  else if(freeAt(u.x,ny,nv,o2)&&Math.abs(dy)>.05)u.y+=Math.sign(dy)*s;
   else{u.path=null;u.pg=null;u.lt=0}
   u.wasMv=1;
   const sx=dx-dy;if(Math.abs(sx)>.4)u.face=sx<0?-1:1;u.mv=1;
@@ -331,7 +341,7 @@ function update(dt){
   }
   for(const a of us){
     if(ST[a.k].ship){if(tile[tileOf(a.y)*N+tileOf(a.x)]<2&&a.px!=null){a.x=a.px;a.y=a.py}a.px=a.x;a.py=a.y;continue}
-    for(const b of bs){const h=half(b)+ST[a.k].r,dx=a.x-b.x,dy=a.y-b.y;
+    for(const b of bs){if(b.k==='fence'&&b.o===a.o)continue;const h=half(b)+ST[a.k].r,dx=a.x-b.x,dy=a.y-b.y;
       if(Math.abs(dx)<h&&Math.abs(dy)<h){if(h-Math.abs(dx)<h-Math.abs(dy))a.x=b.x+Math.sign(dx||1)*h;else a.y=b.y+Math.sign(dy||1)*h}}
     a.x=Math.max(3,Math.min(MW-3,a.x));a.y=Math.max(3,Math.min(MW-3,a.y));
     if(base[tileOf(a.y)*N+tileOf(a.x)]&&a.px!=null){a.x=a.px;a.y=a.py}
@@ -368,9 +378,9 @@ function updB(b,dt){
       else if(k==='vil'||k==='fish')autoGather(u,'f');
     }
   }
-  if(b.k==='tc'){
-    b.cd-=dt;
-    if(b.cd<=0){const t=nearest(b,e=>isU(e)&&canHit(b,e),70);if(t){t.hp-=4;emitAr({x:b.x,y:b.y,tx:t.x,ty:t.y,l:.35});b.cd=1.5;sfx('arrow',t.x,t.y)}}
+  if(b.k==='tower'){
+    const s=ST.tower;b.cd-=dt;
+    if(b.cd<=0){const t=nearest(b,e=>isU(e)&&canHit(b,e),s.rng);if(t){t.hp-=s.atk;emitAr({x:b.x,y:b.y,tx:t.x,ty:t.y,l:.35,hi:1});b.cd=s.cd;sfx('arrow',t.x,t.y);if(isShip(t)&&t.k!=='gal'){}}}
   }
 }
 
@@ -418,6 +428,8 @@ function updU(u,dt){
       if(t){u.cmd={t:u.k==='pri'?'conv':'atk',id:t.id,back:c&&c.t!=='flee'?c:null};c=u.cmd}
     }
   }
+  if(c&&u.k==='sol'&&u.noPath&&G.t-u.noPath<1.5&&(c.t==='atk'||c.t==='amove'||c.t==='move')){
+    const fz=nearest(u,e=>e.k==='fence'&&canHit(u,e),90);if(fz&&(!M.get(c.id)||M.get(c.id).k!=='fence')){u.noPath=0;u.cmd={t:'atk',id:fz.id,back:c};c=u.cmd}}
   if(!c)return;
   const T=c.id!=null?M.get(c.id):null;
   const done=()=>{u.cmd=c.back||null;u.conv=0};
@@ -432,7 +444,7 @@ function updU(u,dt){
       if(stepTo(u,T,s.r+s.rng+1,dt)){
         u.face=(T.x-T.y)<(u.x-u.y)?-1:1;
         if(u.cd<=0){
-          T.hp-=u.k==='gal'&&isB(T)?s.atk*1.6:s.atk;u.cd=s.cd;u.swing=.2;
+          T.hp-=T.k==='fence'?s.atk*(u.k==='gal'?.5:.25):u.k==='gal'&&isB(T)?s.atk*1.6:s.atk;u.cd=s.cd;u.swing=.2;
           sfx(u.k==='gal'?'fire':'clash',T.x,T.y);
           if(u.k==='gal'){emitAr({x:u.x,y:u.y,tx:T.x,ty:T.y,l:.45,L:.45,fire:1});if(isU(T)&&!isShip(T))flee(T,u)}
           if(isU(T)&&canHit(T,u)){
@@ -538,6 +550,8 @@ function ai(o){
   else if(stores.length<2&&G.t>140&&R.w>=80){const g=nearest(tc,e=>e.k==='gold'&&!drops.some(d=>edist(e,d)<45),400);if(g){b=spiralB('store',o,g.x+(tc.x-g.x)*.25,g.y+(tc.y-g.y)*.25);if(b)assign(b,1)}}
   if(!b&&!bar&&R.w>=120&&G.t>50){const p=toC(80,-45);b=spiralB('barracks',o,p[0],p[1]);if(b)assign(b,2)}
   if(!b&&bar&&bar.done&&!tem&&R.w>=150&&G.t>df.temple){const p=toC(80,45);b=spiralB('temple',o,p[0],p[1]);if(b)assign(b,2)}
+  const towers=has('tower').length,warAny=tribes().some(t=>t!==o&&atWar(o,t));
+  if(!b&&bar&&towers<df.towers&&(warAny||G.t>240)&&R.w>=130&&R.g>=25){const p=toC(55,towers%2?-55:55);b=spiralB('tower',o,p[0],p[1]);if(b)assign(b,1)}
   const bushes=G.ents.filter(e=>e.k==='bush'&&drops.some(d=>edist(e,d)<160)).length;
   if(!b&&bushes<3&&farms.length<9&&R.w>=60){const p=toC(-25,10);b=spiralB('farm',o,p[0],p[1]);if(b)assign(b,1)}
   for(const x of mine)if(isB(x)&&!x.done&&!vils.some(v=>v.cmd&&v.cmd.t==='build'&&v.cmd.id===x.id))assign(x,1);
@@ -616,6 +630,9 @@ function applyOp(o,op){
   else if(op.a==='place'){const b=placeB(op.k,o,op.tx,op.ty);
     if(b){let vs=(op.vils||[]).map(id=>M.get(id)).filter(v=>v&&v.o===o&&v.k==='vil');if(!vs.length){const v=nearest(b,e=>e.o===o&&e.k==='vil');if(v)vs=[v]}vs.forEach(v=>v.cmd={t:'build',id:b.id})}
     else tell(o,"Can't build there");}
+  else if(op.a==='fence'){let first=null,n=0;
+    for(const [tx,ty] of (op.tiles||[]).slice(0,40)){const b=placeB('fence',o,tx,ty);if(b){n++;first=first||b}else if(!canPay(o,ST.fence.cost)){tell(o,'Ran out of wood after '+n+' fence pieces');break}}
+    if(first){gridDirty=true;let vs=(op.vils||[]).map(id=>M.get(id)).filter(v=>v&&v.o===o&&v.k==='vil');if(!vs.length){const v=nearest(first,e=>e.o===o&&e.k==='vil');if(v)vs=[v]}vs.forEach(v=>v.cmd={t:'build',id:first.id})}}
   else if(op.a==='rally'){const b=M.get(op.b);if(b&&b.o===o)b.rally=op.r}
   else if(op.a==='declare'){if(G.tribes.includes(op.t))declare(o,op.t)}
 }
@@ -668,7 +685,9 @@ function tap(sx,sy){
 
 const ptr=new Map();let gest=null,lpT=null,sbox=null;
 function clampCam(){cam.x=Math.max(-MW*K,Math.min(MW*K,cam.x));cam.y=Math.max(0,Math.min(MW*K,cam.y));cam.z=Math.max(.45,Math.min(2.4,cam.z))}
-function updGhost(cx,cy){const [sx,sy]=toIso(cx,cy),[x,y]=unIso(sx,sy),[tx,ty]=tileFor(placing,x,y);ghost={tx,ty,ok:validB(placing,tx,ty)&&canPay(ME,ST[placing].cost)}}
+function lineTiles(a,b){const out=[];let [x0,y0]=a;const [x1,y1]=b,dx=Math.abs(x1-x0),dy=Math.abs(y1-y0),sx=x0<x1?1:-1,sy=y0<y1?1:-1;let er=dx-dy;for(let k=0;k<60;k++){out.push([x0,y0]);if(x0===x1&&y0===y1)break;const e2=2*er;if(e2>-dy){er-=dy;x0+=sx}if(e2<dx){er+=dx;y0+=sy}}return out}
+function updGhost(cx,cy){const [sx,sy]=toIso(cx,cy),[x,y]=unIso(sx,sy),[tx,ty]=tileFor(placing,x,y);if(placing==='fence'){const st=ghost&&ghost.start||[tx,ty];let w=G.res[ME].w;const tiles=lineTiles(st,[tx,ty]).slice(0,40).map(([a,b])=>{const ok=validB('fence',a,b)&&w>=5;if(ok)w-=5;return[a,b,ok]});ghost={start:st,tx,ty,tiles,ok:tiles.some(t=>t[2])};return}
+  ghost={tx,ty,ok:validB(placing,tx,ty)&&canPay(ME,ST[placing].cost)}}
 cv.addEventListener('pointerdown',ev=>{
   if(!running)return;cv.setPointerCapture(ev.pointerId);
   ptr.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});
@@ -676,7 +695,7 @@ cv.addEventListener('pointerdown',ev=>{
   if(ptr.size===2){const [a,b]=[...ptr.values()];gest={k:'pinch',d:D(a.x,a.y,b.x,b.y),mx:(a.x+b.x)/2,my:(a.y+b.y)/2,z:cam.z};sbox=null;return}
   if(ptr.size>2)return;
   gest={k:'tap',x:ev.clientX,y:ev.clientY,cx:cam.x,cy:cam.y};
-  if(placing){updGhost(ev.clientX,ev.clientY);gest.k='place';return}
+  if(placing){if(placing==='fence')ghost=null;updGhost(ev.clientX,ev.clientY);gest.k='place';return}
   lpT=setTimeout(()=>{if(gest&&gest.k==='tap'){gest.k='box';const p=toIso(gest.x,gest.y);sbox={x0:p[0],y0:p[1],x1:p[0],y1:p[1]};navigator.vibrate?.(15)}},380);
 });
 cv.addEventListener('pointermove',ev=>{
@@ -701,7 +720,8 @@ function endPtr(ev){
       const [a,b,c,d]=[Math.min(sbox.x0,sbox.x1),Math.max(sbox.x0,sbox.x1),Math.min(sbox.y0,sbox.y1),Math.max(sbox.y0,sbox.y1)];
       sel=G.ents.filter(e=>{if(e.o!==ME||!isU(e))return false;const [sx,sy]=iso(e.x,e.y);return sx>=a-4&&sx<=b+4&&sy-8>=c-8&&sy-8<=d+8}).map(e=>e.id);ui(true);
     }else if(gest.k==='place'&&ghost){
-      if(ghost.ok){const n=ST[placing].n;issue({a:'place',k:placing,tx:ghost.tx,ty:ghost.ty,vils:selU().filter(e=>e.k==='vil').map(e=>e.id)});ping((ghost.tx+n/2)*TS,(ghost.ty+n/2)*TS,'#fff');placing=null;ghost=null}
+      if(placing==='fence'){const t=ghost.tiles.filter(t=>t[2]).map(t=>[t[0],t[1]]);if(t.length){issue({a:'fence',tiles:t,vils:selU().filter(e=>e.k==='vil').map(e=>e.id)});placing=null;ghost=null}else msg("Can't build a fence there")}
+      else if(ghost.ok){const n=ST[placing].n;issue({a:'place',k:placing,tx:ghost.tx,ty:ghost.ty,vils:selU().filter(e=>e.k==='vil').map(e=>e.id)});ping((ghost.tx+n/2)*TS,(ghost.ty+n/2)*TS,'#fff');placing=null;ghost=null}
       else msg(canPay(ME,ST[placing].cost)?"Can't build there, try open ground":'Not enough resources');
       ui(true);
     }
@@ -726,25 +746,25 @@ function ui(force){
   $('dip').classList.toggle('war',wars>0);
   const ents=sel.map(id=>M.get(id)).filter(Boolean),one=ents.length===1?ents[0]:null;
   let txt='Tap to select · drag to look around · hold and drag to select a group',h='';
-  const btn=(a,label,sub,cls)=>`<button data-a="${a}" class="${cls||''}">${label}${sub?`<small>${sub}</small>`:''}</button>`;
-  const bb=k=>btn('build:'+k,ST[k].name,costTxt(ST[k].cost),'main'+(canPay(ME,ST[k].cost)?'':' no'));
+  const btn=(a,label,sub,cls,ic)=>`<button data-a="${a}" class="${cls||''}" aria-label="${label}">${ic||''}<span>${label}</span>${sub?`<small>${sub}</small>`:''}</button>`;
+  const bb=k=>btn('build:'+k,SHORT[k]||ST[k].name,costHtml(ST[k].cost),'main'+(canPay(ME,ST[k].cost)?'':' no'),iconImg(k));
   if(placing){
-    txt='Drag to position the '+ST[placing].name.toLowerCase()+', lift your finger to place it';
-    h=btn('cancel','Cancel','','main');
+    txt=placing==='fence'?'Drag along the ground to draw a fence line (5 wood per piece), then lift your finger':'Drag to position the '+ST[placing].name.toLowerCase()+', lift your finger to place it';
+    h=btn('cancel','Cancel','','main',UIC.x);
   }else if(one&&isB(one)){
     txt=ST[one.k].name+(one.done?' · '+Math.ceil(one.hp)+'/'+one.mhp+' HP':' · under construction');
-    if(one.done&&one.hp<one.mhp)h+=btn('repair','Repair','uses wood','main');
-    if(one.done&&TRAIN[one.k]){for(const k of TRAIN[one.k])h+=btn('train:'+k,ST[k].name,costTxt(ST[k].cost),'main'+(canPay(ME,ST[k].cost)?'':' no'));txt+=(one.q.length?' · training '+one.q.length:'')+' · tap the map to set a rally point'}
+    if(one.done&&one.hp<one.mhp)h+=btn('repair','Repair','','main',UIC.hammer);
+    if(one.done&&TRAIN[one.k]){for(const k of TRAIN[one.k])h+=btn('train:'+k,SHORT[k]||ST[k].name,costHtml(ST[k].cost),'main'+(canPay(ME,ST[k].cost)?'':' no'),iconImg(k));txt+=(one.q.length?' · training '+one.q.length:'')+' · tap the map to set a rally point'}
     if(one.k==='farm')txt+=one.done?(farmFree(one)?' · no farmer':' · being farmed'):'';
   }else if(ents.length){
     const n={vil:0,sol:0,pri:0,fish:0,cog:0,gal:0};ents.forEach(e=>n[e.k]++);
     txt=Object.keys(n).filter(k=>n[k]).map(k=>n[k]+' '+ST[k].name.toLowerCase()+(n[k]>1?'s':'')).join(', ');
     if(one&&one.k==='pri'&&one.faith>0)txt+=' · resting before next conversion';
     if(n.vil)txt+=' · tap a damaged building to repair it';
-    if(n.vil)h+=bb('farm')+bb('store')+bb('barracks')+bb('temple')+(G.sea?bb('dock'):'');
+    if(n.vil)h+=bb('farm')+bb('store')+(G.sea?bb('dock'):'')+bb('fence')+'<i class="br"></i>'+bb('barracks')+bb('temple')+bb('tower');
     if(n.cog)txt+=' · tap your dock to start a trade route';
   }
-  if(!placing)h+=btn('army','Army','select all')+btn('idle','Idle worker','')+btn('home','Home','')+(sel.length?btn('clear','Deselect',''):'');
+  if(!placing&&!(ents.length&&ents.some(e=>e.k==='vil')))h+='<i class="br"></i>'+btn('army','Army','','u',UIC.swords)+btn('idle','Idle','','u',iconImg('vil'))+btn('home','Home','','u',iconImg('tc'))+(sel.length?btn('clear','Clear','','u',UIC.x):'');
   $('itxt').textContent=txt;
   if(force||h!==lastHtml){lastHtml=h;$('btns').innerHTML=h}
 }
