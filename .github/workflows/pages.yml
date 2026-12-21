@@ -1,0 +1,44 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build site
+        run: |
+          mkdir -p _site/js _site/icons
+          cp index.html manifest.webmanifest sw.js _site/
+          cp js/*.js _site/js/
+          sudo apt-get update -qq && sudo apt-get install -y -qq librsvg2-bin >/dev/null
+          rsvg-convert -w 512 -h 512 icons/icon.svg -o _site/icons/icon-512.png
+          rsvg-convert -w 192 -h 192 icons/icon.svg -o _site/icons/icon-192.png
+          rsvg-convert -w 180 -h 180 icons/icon.svg -o _site/icons/apple-touch-icon.png
+          cp icons/icon.svg _site/icons/
+          sed -i "s/__BUILD__/${GITHUB_SHA::8}/" _site/sw.js
+          touch _site/.nojekyll
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
