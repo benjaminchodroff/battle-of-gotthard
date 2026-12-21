@@ -16,6 +16,7 @@ const ST={
   dock:{hp:250,n:2,b:1,cost:{w:100},bt:15,wdrop:1,coast:1,name:'Dock'},
   tower:{hp:350,n:2,b:1,cost:{w:100,g:25},bt:20,rng:85,atk:5,cd:1.4,name:'Watchtower'},
   fence:{hp:160,n:1,b:1,cost:{w:5},bt:3,name:'Fence'},
+  school:{hp:300,n:3,b:1,cost:{w:160},bt:25,name:'School'},
   fish:{hp:60,spd:26,cost:{w:60},t:8,r:6,ship:1,name:'Fishing boat'},
   cog:{hp:80,spd:24,cost:{w:100},t:12,r:7,ship:1,name:'Trade cog'},
   gal:{hp:120,spd:25,atk:6,rng:55,cd:1.6,sight:85,cost:{w:120,g:40},t:14,r:7,ship:1,name:'Fire galley'},
@@ -24,7 +25,12 @@ const ST={
   bush:{r:4,amt:150,res:'f',name:'Berry bush'},
   gold:{r:6,amt:400,res:'g',name:'Gold mine'}
 };
-const TRAIN={tc:['vil'],barracks:['sol'],temple:['pri'],dock:['fish','cog','gal']};
+const TRAIN={tc:['vil'],barracks:['sol'],temple:['pri'],dock:['fish','cog','gal'],school:['age']};
+const MAXAGE=10;
+const ageCost=a=>({f:Math.round(250*Math.pow(1.35,a-1)/10)*10,g:Math.round(120*Math.pow(1.35,a-1)/10)*10});
+const ageTime=a=>20+6*a;
+const mult=o=>Math.pow(1.12,(G.age&&G.age[o])||0);
+const qTime=(b,k)=>k==='age'?ageTime(((G.age&&G.age[b.o])||0)+1):ST[k].t;
 const TEAM={p:['#3a7be0','#2a5db0','#1d4386'],e1:['#d8453a','#ad3027','#7f1f19'],e2:['#9a5ad6','#7a40b2','#56297f'],e3:['#e8862a','#c06a18','#8a4a0e']};
 const TNAME={p:'Blue',e1:'Red',e2:'Purple',e3:'Orange'};
 const MMC={p:'#6fa8ff',e1:'#ff6a5c',e2:'#c99bff',e3:'#ffb15c'};
@@ -32,9 +38,9 @@ const RESC={f:'#d9473b',w:'#8b5a2b',g:'#e8b53a'};
 const RN={f:'food',w:'wood',g:'gold'};
 const SIZES={small:64,medium:96,large:128};
 const DIFF={
-  easy:{towers:1,fish:2,cogs:1,gals:1,tick:3,vil:12,c0:2,cs:120,first:720,gap:180,minW:4,def:100,busy:.5,gm:.8,pri:1,temple:300,covert:0},
-  normal:{towers:2,fish:3,cogs:2,gals:2,tick:2,vil:15,c0:3,cs:65,first:540,gap:140,minW:5,def:130,busy:.75,gm:.9,pri:2,temple:220,covert:1},
-  hard:{towers:3,fish:4,cogs:2,gals:4,tick:1,vil:18,c0:3,cs:45,first:420,gap:110,minW:6,def:150,busy:1,gm:1,pri:3,temple:160,covert:1}};
+  easy:{ageGap:420,maxAge:6,towers:1,fish:2,cogs:1,gals:1,tick:3,vil:12,c0:2,cs:120,first:720,gap:180,minW:4,def:100,busy:.5,gm:.8,pri:1,temple:300,covert:0},
+  normal:{ageGap:300,maxAge:8,towers:2,fish:3,cogs:2,gals:2,tick:2,vil:15,c0:3,cs:65,first:540,gap:140,minW:5,def:130,busy:.75,gm:.9,pri:2,temple:220,covert:1},
+  hard:{ageGap:210,maxAge:10,towers:3,fish:4,cogs:2,gals:4,tick:1,vil:18,c0:3,cs:45,first:420,gap:110,minW:6,def:150,busy:1,gm:1,pri:3,temple:160,covert:1}};
 const DF=()=>DIFF[G.diff]||DIFF.easy;
 const OPT={diff:'easy',size:'medium',foes:1};
 try{const o=JSON.parse(localStorage.getItem('bog-opt')||'{}');Object.assign(OPT,o)}catch(e){}
@@ -106,14 +112,15 @@ function rebuildGrid(){
 /* ================= entities ================= */
 function add(k,o,x,y,ex){
   const s=ST[k];
-  const e={id:G.nid++,k,o,x,y,hp:s.hp||0,mhp:s.hp||0,cmd:null,cd:0,...ex};
+  const hp0=s.hp&&o!=='n'?Math.round(s.hp*mult(o)):(s.hp||0);
+  const e={id:G.nid++,k,o,x,y,hp:hp0,mhp:hp0,cmd:null,cd:0,...ex};
   if(s.amt)e.amt=s.amt;
   if(k==='pri'){e.faith=0;e.conv=0}
   G.ents.push(e);return e;
 }
 function addB(k,o,tx,ty,done){
   const n=ST[k].n,e=add(k,o,(tx+n/2)*TS,(ty+n/2)*TS,{tx,ty,q:[],qt:0,done:done?1:0,bp:0});
-  if(!done)e.hp=Math.round(ST[k].hp*.1);
+  if(!done)e.hp=Math.round(e.mhp*.1);
   gridDirty=true;return e;
 }
 function frame(o){const b=G.bases[o],c=MW/2,dx=c-b[0],dy=c-b[1],d=Math.hypot(dx,dy)||1,v=[dx/d,dy/d];return{b,v,p:[-v[1],v[0]],dc:d}}
@@ -130,6 +137,7 @@ function newGame(){
   const spots=[['top'],['left','right'],['top','left','right']][foes-1];
   G={t:0,nid:1,seed,N,foes,sea:OPT.size!=='small',diff:OPT.diff,ents:[],tribes:ids,bases:{p:C.bottom},res:{},war:{},dead:{},ai:{},over:null};
   ids.forEach((t,i)=>{if(i)G.bases[t]=C[spots[i-1]];G.res[t]={f:200,w:200,g:100}});
+  G.age={};G.rel={};G.pend=[];G.pid=1;ids.forEach(t=>G.age[t]=0);
   const df=DF();
   G.humans={};humansList.forEach(t=>G.humans[t]=1);
   ids.filter(t=>!G.humans[t]).forEach(t=>{const w={};ids.forEach(u=>{if(u===t)return;w[u]=G.humans[u]?df.first*(.85+Math.random()*.6):df.first*(1+Math.random()*.9)});G.ai[t]={next:2+Math.random()*2,wave:1e9,warAt:w,grief:{}}});
@@ -189,12 +197,15 @@ function nearest(a,pred,max=1e9){
   }else for(const e of G.ents)test(e);
   return best;
 }
-const popOf=o=>G.ents.reduce((n,e)=>n+(e.o===o&&isU(e)?1:0)+(e.o===o&&isB(e)?e.q.length:0),0);
+const popOf=o=>G.ents.reduce((n,e)=>n+(e.o===o&&isU(e)?1:0)+(e.o===o&&isB(e)?e.q.filter(k=>k!=='age').length:0),0);
 const canPay=(o,c)=>Object.keys(c).every(r=>G.res[o][r]>=c[r]);
 const pay=(o,c)=>{for(const r in c)G.res[o][r]-=c[r]};
 const SHORT={store:'Store',tower:'Tower',fish:'Fisher',cog:'Cog',gal:'Galley',vil:'Villager',sol:'Soldier',pri:'Priest'};
 const costHtml=c=>Object.keys(c).map(r=>`<b style="color:${RESC[r]}">●</b>${c[r]}`).join(' ');
-const UIC={x:'<svg viewBox="0 0 24 24" class="ic"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>',
+const UIC={book:'<svg viewBox="0 0 24 24" class="ic"><path d="M4 5c3-1 6-1 8 1v14c-2-2-5-2-8-1z" fill="#efe6cf"/><path d="M20 5c-3-1-6-1-8 1v14c2-2 5-2 8-1z" fill="#d8cdb0"/><path d="M12 6v14" stroke="#8b2e2e" stroke-width="1.4"/></svg>',
+  hand:'<svg viewBox="0 0 24 24" class="ic"><circle cx="12" cy="12" r="8" fill="#e8b53a"/><circle cx="12" cy="12" r="5" fill="none" stroke="#a8801f" stroke-width="1.5"/><path d="M18 4l3 3M21 4l-3 3" stroke="#ff6a5c" stroke-width="2"/></svg>',
+  gift:'<svg viewBox="0 0 24 24" class="ic"><rect x="4" y="10" width="16" height="10" rx="1.5" fill="#3a7be0"/><rect x="3" y="7" width="18" height="4" rx="1" fill="#5a96f0"/><path d="M12 7v13" stroke="#e8b53a" stroke-width="2.4"/><path d="M12 7c-2-4-6-3-4 0M12 7c2-4 6-3 4 0" stroke="#e8b53a" stroke-width="1.6" fill="none"/></svg>',
+  x:'<svg viewBox="0 0 24 24" class="ic"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>',
   swords:'<svg viewBox="0 0 24 24" class="ic"><path d="M4 4l11 11M20 4L9 15" stroke="#d7dbe0" stroke-width="2.4" stroke-linecap="round"/><path d="M13 17l4-4M7 13l4 4M5 19l3-3M19 19l-3-3" stroke="#c9a24f" stroke-width="2.4" stroke-linecap="round"/></svg>',
   hammer:'<svg viewBox="0 0 24 24" class="ic"><path d="M13 9L5 19" stroke="#9a6a3a" stroke-width="3" stroke-linecap="round"/><path d="M10 5l6-2 5 5-2 2-3-1-2 2-3-3 1-2z" fill="#d7dbe0"/></svg>'};
 const costTxt=c=>Object.keys(c).map(r=>c[r]+(c[r]>=10&&Object.keys(c).length>1?RN[r][0]:' '+RN[r])).join(' ');
@@ -210,6 +221,68 @@ function declare(a,b){
   for(const t of G.tribes){if(t===a)tell(t,'You declared war on the '+TNAME[b]+' tribe!');else if(t===b)tell(t,'The '+TNAME[a]+' tribe has declared war on you!');else tell(t,'The '+TNAME[a]+' tribe declared war on the '+TNAME[b]+' tribe.')}
   ui(true);
 }
+/* ---------- relations, tribute and gifts ---------- */
+const relOf=(a,b)=>G.rel[wkey(a,b)]??50;
+function relAdd(a,b,v){G.rel[wkey(a,b)]=Math.max(0,Math.min(100,relOf(a,b)+v))}
+const mood=(a,b)=>atWar(a,b)?'At war':relOf(a,b)>=70?'Friendly':relOf(a,b)>=40?'Neutral':'Hostile';
+function strength(o){let s=1;for(const e of G.ents)if(e.o===o){if(e.k==='sol'||e.k==='gal')s+=1;else if(e.k==='pri')s+=.6;else if(e.k==='tower')s+=2;else if(e.k==='vil')s+=.15}return s*mult(o)}
+function aiAsk(a,b){const r=Math.max(.6,Math.min(2.5,strength(a)/strength(b)));return Math.max(30,Math.round((80+50*(G.age[a]||0))*r*(.8+Math.random()*.5)/10)*10)}
+const pendFor=(a,b)=>G.pend.find(p=>(p.a===a&&p.b===b)||(p.a===b&&p.b===a));
+function transfer(from,to,amt){amt=Math.min(amt,Math.floor(G.res[from].g));if(amt<=0)return 0;G.res[from].g-=amt;G.res[to].g+=amt;return amt}
+function calmAI(a,b,s){if(G.ai[a])G.ai[a].warAt[b]=G.t+s*(1+Math.random()*.7)}
+function startWar(a,b){
+  if(a===b||atWar(a,b)||G.dead[a]||G.dead[b]||pendFor(a,b))return;
+  const id=G.pid++;
+  if(!human(a)&&human(b)){G.pend.push({id,kind:'ask',a,b,who:b,amt:aiAsk(a,b),until:G.t+12});sfx('horn',null,null,b);return}
+  if(!human(b)){
+    const gold=Math.floor(G.res[b].g),weak=strength(b)<strength(a)*.9;
+    const offer=(weak||Math.random()<.25)&&gold>=40?Math.min(Math.floor(gold*.6/10)*10,Math.round((60+40*(G.age[b]||0))/10)*10+Math.floor(Math.random()*5)*10):0;
+    if(offer<=0){declare(a,b);return}
+    if(human(a)){G.pend.push({id,kind:'offer',a,b,who:a,amt:offer,until:G.t+12});return}
+    if(offer>=aiAsk(a,b)*.6){transfer(b,a,offer);calmAI(a,b,240);relAdd(a,b,5);return}
+    declare(a,b);return;
+  }
+  G.pend.push({id,kind:'plea',a,b,who:b,until:G.t+12});sfx('horn',null,null,b);
+}
+function resolvePend(p,choice,amt){
+  const {a,b}=p;
+  if(p.kind==='ask'){
+    if(choice==='pay'&&G.res[b].g>=p.amt){transfer(b,a,p.amt);relAdd(a,b,10);calmAI(a,b,240);tell(b,'You paid '+p.amt+' gold. The '+TNAME[a]+' tribe keeps the peace for now.');return}
+    if(choice==='pay')tell(b,"You don't have enough gold.");
+    relAdd(a,b,-10);
+    if(Math.random()<.75)declare(a,b);else{tell(b,'The '+TNAME[a]+' tribe backs down, for now.');calmAI(a,b,120)}
+  }else if(p.kind==='offer'){
+    if(choice==='accept'){const got=transfer(b,a,p.amt);relAdd(a,b,5);calmAI(a,b,240);tell(a,'You accepted '+got+' gold. Peace holds with the '+TNAME[b]+' tribe.');tell(b,'The '+TNAME[a]+' tribe accepted your '+got+' gold. Peace holds.');return}
+    declare(a,b);
+  }else if(p.kind==='plea'){
+    if(choice==='offer'&&amt>0&&G.res[b].g>=amt){G.pend.push({id:G.pid++,kind:'offer',a,b,who:a,amt,until:G.t+12});tell(b,'You offered '+amt+' gold. Waiting for an answer…');return}
+    declare(a,b);
+  }else if(p.kind==='demand'){
+    if(choice==='pay'&&G.res[b].g>=p.amt){transfer(b,a,p.amt);tell(a,'The '+TNAME[b]+' tribe paid your '+p.amt+' gold demand.');tell(b,'You paid '+p.amt+' gold.');if(atWar(a,b))makePeace(a,b);return}
+    tell(a,'The '+TNAME[b]+' tribe refused your demand.');relAdd(a,b,-10);
+  }
+}
+function answerPend(o,id,choice,amt){const p=G.pend.find(q=>q.id===id);if(!p||p.who!==o)return;G.pend=G.pend.filter(q=>q!==p);resolvePend(p,choice,amt|0)}
+function pendTick(){for(const p of G.pend.slice())if(G.t>=p.until){G.pend=G.pend.filter(q=>q!==p);resolvePend(p,'timeout')}}
+function makePeace(a,b){
+  delete G.war[wkey(a,b)];
+  for(const e of G.ents)if((e.o===a||e.o===b)&&e.cmd&&e.cmd.t==='atk'){const T=M.get(e.cmd.id);if(T&&(T.o===a||T.o===b))e.cmd=null}
+  calmAI(a,b,300);calmAI(b,a,300);
+  for(const t of G.tribes)if(t!==a&&t!==b)tell(t,'The '+TNAME[a]+' and '+TNAME[b]+' tribes made peace.');
+  if(a===ME||b===ME)ui(true);
+}
+function demandTribute(a,b,amt){
+  if(a===b||G.dead[b]||G.dead[a])return;
+  if(human(b)){if(pendFor(a,b))return;G.pend.push({id:G.pid++,kind:'demand',a,b,who:b,amt,until:G.t+12});tell(a,'Demand sent. Waiting for the '+TNAME[b]+' tribe…');return}
+  const w=atWar(a,b),pays=strength(b)<strength(a)*(w?.9:.7)&&G.res[b].g>=amt&&amt<=G.res[b].g*.7;
+  if(pays){transfer(b,a,amt);relAdd(a,b,-5);tell(a,'The '+TNAME[b]+' tribe paid '+amt+' gold'+(w?' and asked for peace. The war is over.':'.'));if(w)makePeace(a,b)}
+  else{tell(a,'The '+TNAME[b]+' tribe refused to pay.');relAdd(a,b,-12);const A=G.ai[b];if(A&&!w)A.warAt[a]=Math.min(A.warAt[a]??1e9,G.t+60+Math.random()*120)}
+}
+function sendGift(a,b,amt){
+  const got=transfer(a,b,amt);if(!got){tell(a,'Not enough gold for that gift');return}
+  relAdd(a,b,Math.round(got/5));tell(a,'You sent '+got+' gold to the '+TNAME[b]+' tribe.');tell(b,'The '+TNAME[a]+' tribe sent you a gift of '+got+' gold.');
+  const A=G.ai[b];if(A&&!atWar(a,b))A.warAt[a]=(A.warAt[a]??G.t)+got*.8;
+}
 function defeat(o){
   if(G.dead[o])return;G.dead[o]=1;
   for(const e of G.ents)if(e.o===o){e.hp=0}
@@ -219,6 +292,11 @@ function defeat(o){
 function train(b,quiet,k){
   k=k||(TRAIN[b.k]||[])[0];
   if(!k||!b.done||!(TRAIN[b.k]||[]).includes(k))return false;
+  if(k==='age'){const a=(G.age[b.o]||0)+1;
+    if(a>MAXAGE){if(!quiet)tell(b.o,'You have reached the final age');return false}
+    if(G.ents.some(s=>s.o===b.o&&s.k==='school'&&s.q.length)){if(!quiet)tell(b.o,'Your tribe is already studying the next age');return false}
+    const cst=ageCost(a);if(!canPay(b.o,cst)){if(!quiet)tell(b.o,'The '+AGES[a]+' Age needs '+costTxt(cst));return false}
+    pay(b.o,cst);b.q.push('age');return true}
   if(popOf(b.o)>=POP){if(!quiet)tell(b.o,'Population limit reached');return false}
   if(!canPay(b.o,ST[k].cost)){if(!quiet)tell(b.o,'Need '+costTxt(ST[k].cost));return false}
   pay(b.o,ST[k].cost);b.q.push(k);return true;
@@ -351,10 +429,38 @@ function update(dt){
   G.ents=G.ents.filter(alive);
   M=new Map(G.ents.map(e=>[e.id,e]));
   sel=sel.filter(id=>{const e=M.get(id);return e&&e.o===ME});
+  pendTick();
   for(const t of G.tribes)if(!human(t)&&!G.dead[t]&&G.ai[t]&&G.t>=G.ai[t].next){G.ai[t].next=G.t+DF().tick;ai(t)}
   checkEnd();
 }
 
+function advance(o){
+  const a=G.age[o]=(G.age[o]||0)+1;
+  for(const e of G.ents)if(e.o===o&&e.mhp){e.mhp=Math.round(e.mhp*1.12);e.hp=Math.min(e.mhp,e.hp*1.12);if(isB(e)&&e.done)emitFx({x:e.x,y:e.y,l:1,k:'conv',c:'#f2c641'})}
+  for(const t of G.tribes)tell(t,t===o?'Your tribe has entered the '+AGES[a]+' Age! Everything is 12% stronger.':'The '+TNAME[o]+' tribe has entered the '+AGES[a]+' Age.');
+  sfx('chime',null,null,o);if(o===ME)ui(true);
+}
+function playOn(){
+  const t=G.tribes.filter(x=>x!==ME&&G.dead[x])[Math.floor(Math.random()*G.tribes.filter(x=>x!==ME&&G.dead[x]).length)];
+  if(!t)return false;
+  const b=G.bases[t],n=ST.tc.n;let cx=Math.round(b[0]/TS-n/2),cy=Math.round(b[1]/TS-n/2),spot=null;
+  for(let r=0;r<=16&&!spot;r++)for(let dy=-r;dy<=r&&!spot;dy++)for(let dx=-r;dx<=r;dx++){if(Math.max(Math.abs(dx),Math.abs(dy))!==r)continue;if(validB('tc',cx+dx,cy+dy)){spot=[cx+dx,cy+dy];break}}
+  if(!spot)return false;
+  delete G.dead[t];G.over=null;
+  G.age[t]=Math.max(0,(G.age[ME]||0)-1);
+  const a=G.age[t];G.res[t]={f:300+100*a,w:300+80*a,g:150+60*a};
+  for(const u of G.tribes){delete G.war[wkey(t,u)];delete G.rel[wkey(t,u)]}
+  G.pend=G.pend.filter(p=>p.a!==t&&p.b!==t);
+  const tc=addB('tc',t,spot[0],spot[1],1);
+  const f=frame(t);
+  for(let i=0;i<5;i++){const [x,y]=L(f,36,(i-2)*10);add('vil',t,tc.x+(x-b[0])+(Math.random()-.5)*3,tc.y+(y-b[1])+(Math.random()-.5)*3)}
+  for(let i=0;i<2+Math.floor(a/2);i++){const [x,y]=L(f,45,40+i*10);add('sol',t,tc.x+(x-b[0]),tc.y+(y-b[1]))}
+  G.ai[t]=aiEntry(t);G.ai[t].warAt[ME]=G.t+DF().first*(1+Math.random()*.6);
+  rebuildGrid();bucketize();
+  G.ents.filter(e=>e.o===t&&e.k==='vil').forEach(v=>autoGather(v,'f'));
+  for(const u of G.tribes)tell(u,'A new tribe, the '+TNAME[t]+', has settled the land. They are at peace with everyone for now.');
+  return true;
+}
 function checkEnd(){
   if(G.over)return;
   const alive2=G.tribes.filter(t=>!G.dead[t]);
@@ -370,8 +476,9 @@ function updB(b,dt){
   if(!b.done)return;
   if(b.q.length){
     b.qt+=dt;const k=b.q[0];
-    if(b.qt>=ST[k].t){
+    if(b.qt>=qTime(b,k)){
       b.qt=0;b.q.shift();
+      if(k==='age'){advance(b.o);return}
       const [x,y]=spawnPos(b,k);const u=add(k,b.o,x,y);sfx(k==='vil'||k==='fish'||k==='cog'?'pop':'horn',null,null,b.o);
       if(k==='cog')startTrade(u,b);
       else if(b.rally&&!(ST[k].ship&&b.rally.t==='gather')){u.cmd={...b.rally};if(u.k!=='vil'&&u.cmd.t==='gather')u.cmd={t:'move',x:b.rally.x,y:b.rally.y}}
@@ -380,7 +487,7 @@ function updB(b,dt){
   }
   if(b.k==='tower'){
     const s=ST.tower;b.cd-=dt;
-    if(b.cd<=0){const t=nearest(b,e=>isU(e)&&canHit(b,e),s.rng);if(t){t.hp-=s.atk;emitAr({x:b.x,y:b.y,tx:t.x,ty:t.y,l:.35,hi:1});b.cd=s.cd;sfx('arrow',t.x,t.y);if(isShip(t)&&t.k!=='gal'){}}}
+    if(b.cd<=0){const t=nearest(b,e=>isU(e)&&canHit(b,e),s.rng);if(t){t.hp-=s.atk*mult(b.o);emitAr({x:b.x,y:b.y,tx:t.x,ty:t.y,l:.35,hi:1,ag:G.age[b.o]||0,c:TEAM[b.o][0]});b.cd=s.cd;sfx('arrow',t.x,t.y);if(isShip(t)&&t.k!=='gal'){}}}
   }
 }
 
@@ -402,7 +509,7 @@ function spotted(u,T){
   tell(X,'A '+TNAME[u.o]+' priest was caught converting your people. Your soldiers will drive it off.');
   tell(u.o,'Your priest was spotted by the '+TNAME[X]+' tribe! Their soldiers may attack it.');
   if(G.ai[X]){const a=G.ai[X];a.grief[u.o]=(a.grief[u.o]||0)+1;
-    if(a.grief[u.o]>=3)declare(X,u.o);else a.warAt[u.o]=Math.min(a.warAt[u.o]??1e9,G.t+90+Math.random()*60);}
+    if(a.grief[u.o]>=3)startWar(X,u.o);else a.warAt[u.o]=Math.min(a.warAt[u.o]??1e9,G.t+90+Math.random()*60);}
 }
 
 function updU(u,dt){
@@ -444,9 +551,9 @@ function updU(u,dt){
       if(stepTo(u,T,s.r+s.rng+1,dt)){
         u.face=(T.x-T.y)<(u.x-u.y)?-1:1;
         if(u.cd<=0){
-          T.hp-=T.k==='fence'?s.atk*(u.k==='gal'?.5:.25):u.k==='gal'&&isB(T)?s.atk*1.6:s.atk;u.cd=s.cd;u.swing=.2;
+          const dm=s.atk*mult(u.o);T.hp-=T.k==='fence'?dm*(u.k==='gal'?.5:.25):u.k==='gal'&&isB(T)?dm*1.6:dm;u.cd=s.cd;u.swing=.2;
           sfx(u.k==='gal'?'fire':'clash',T.x,T.y);
-          if(u.k==='gal'){emitAr({x:u.x,y:u.y,tx:T.x,ty:T.y,l:.45,L:.45,fire:1});if(isU(T)&&!isShip(T))flee(T,u)}
+          if(u.k==='gal'){emitAr({x:u.x,y:u.y,tx:T.x,ty:T.y,l:.45,L:.45,fire:1,sh:1,ag:G.age[u.o]||0,c:TEAM[u.o][0]});if(isU(T)&&!isShip(T))flee(T,u)}
           if(isU(T)&&canHit(T,u)){
             if(T.k==='sol'&&(!T.cmd||T.cmd.t==='amove'||T.cmd.t==='move'&&!human(T.o)))T.cmd={t:'atk',id:u.id,back:T.cmd};
             if(T.k==='pri'&&T.faith<=0&&(!T.cmd||T.cmd.t==='amove'))T.cmd={t:'conv',id:u.id,back:T.cmd};
@@ -486,7 +593,7 @@ function updU(u,dt){
       if(T.done){afterBuild(u,T);break}
       if(stepTo(u,T,s.r+3,dt)){
         const bs=ST[T.k];u.work=1;
-        T.bp+=dt;T.hp=Math.min(bs.hp,T.hp+bs.hp*.9*dt/bs.bt);if(Math.random()<dt*2)sfx('hammer',T.x,T.y);
+        T.bp+=dt;T.hp=Math.min(T.mhp,T.hp+T.mhp*.9*dt/bs.bt);if(Math.random()<dt*2)sfx('hammer',T.x,T.y);
         if(T.bp>=bs.bt){T.done=1;tell(T.o,bs.name+' finished');sfx('chime',null,null,T.o);if(T.o===ME)ui(true);afterBuild(u,T)}
       }
       break;}
@@ -531,14 +638,14 @@ function trade(u,c,dt){
 function ai(o){
   const A=G.ai[o],R=G.res[o],df=DF(),mine=G.ents.filter(e=>e.o===o);
   const tc=mine.find(e=>e.k==='tc');if(!tc)return;
-  for(const t of tribes())if(t!==o&&!atWar(o,t)&&G.t>=(A.warAt[t]??1e9))declare(o,t);
+  for(const t of tribes())if(t!==o&&!atWar(o,t)&&G.t>=(A.warAt[t]??1e9))startWar(o,t);
   const vils=mine.filter(e=>e.k==='vil'),army=mine.filter(e=>e.k==='sol'||e.k==='pri');
   const has=k=>mine.filter(e=>e.k===k);
   const bar=has('barracks')[0],tem=has('temple')[0],stores=has('store'),farms=has('farm');
   const drops=mine.filter(e=>ST[e.k].drop);
   if(vils.length<df.vil&&!tc.q.length)train(tc,1);
   const cnt={f:0,w:0,g:0};vils.forEach(v=>{if(v.cmd&&v.cmd.t==='gather')cnt[v.cmd.r]++});
-  const want={f:7,w:6,g:4};
+  const want={f:7,w:6,g:4+Math.min(4,(G.age[o]||0))};
   for(const v of vils)if(!v.cmd&&Math.random()<df.busy){
     const order=Object.keys(want).sort((a,b)=>cnt[a]/want[a]-cnt[b]/want[b]);
     for(const r of order)if(autoGather(v,r)){cnt[r]++;break}
@@ -550,6 +657,9 @@ function ai(o){
   else if(stores.length<2&&G.t>140&&R.w>=80){const g=nearest(tc,e=>e.k==='gold'&&!drops.some(d=>edist(e,d)<45),400);if(g){b=spiralB('store',o,g.x+(tc.x-g.x)*.25,g.y+(tc.y-g.y)*.25);if(b)assign(b,1)}}
   if(!b&&!bar&&R.w>=120&&G.t>50){const p=toC(80,-45);b=spiralB('barracks',o,p[0],p[1]);if(b)assign(b,2)}
   if(!b&&bar&&bar.done&&!tem&&R.w>=150&&G.t>df.temple){const p=toC(80,45);b=spiralB('temple',o,p[0],p[1]);if(b)assign(b,2)}
+  const sch=has('school')[0];
+  if(!b&&!sch&&bar&&G.t>180&&R.w>=160){const p=toC(30,-90);b=spiralB('school',o,p[0],p[1]);if(b)assign(b,2)}
+  if(sch&&sch.done&&!sch.q.length&&(G.age[o]||0)<df.maxAge&&G.t>(A.lastAge||0)+df.ageGap){const cst=ageCost((G.age[o]||0)+1);A.saving=!(R.f>=cst.f&&R.g>=cst.g);if(!A.saving&&train(sch,1,'age')){A.lastAge=G.t;A.saving=false}}else A.saving=false;
   const towers=has('tower').length,warAny=tribes().some(t=>t!==o&&atWar(o,t));
   if(!b&&bar&&towers<df.towers&&(warAny||G.t>240)&&R.w>=130&&R.g>=25){const p=toC(55,towers%2?-55:55);b=spiralB('tower',o,p[0],p[1]);if(b)assign(b,1)}
   const bushes=G.ents.filter(e=>e.k==='bush'&&drops.some(d=>edist(e,d)<160)).length;
@@ -572,8 +682,8 @@ function ai(o){
   }
   if(R.w>=30)for(const x of mine)if(isB(x)&&x.done&&x.hp<x.mhp*.75&&!vils.some(v=>v.cmd&&v.cmd.t==='repair'&&v.cmd.id===x.id)&&!G.ents.some(e=>isU(e)&&canHit(e,x)&&D(e.x,e.y,x.x,x.y)<90)){const v=vils.filter(v=>!v.cmd||v.cmd.t==='gather').sort((a,b)=>D(a.x,a.y,x.x,x.y)-D(b.x,b.y,x.x,x.y))[0];if(v)v.cmd={t:'repair',id:x.id};break}
   const cap=df.c0+Math.floor(G.t/df.cs);
-  if(bar&&bar.done&&!bar.q.length&&army.length<cap&&R.f>=110&&R.g>=20)train(bar,1);
-  if(tem&&tem.done&&!tem.q.length&&army.filter(a=>a.k==='pri').length<df.pri)train(tem,1);
+  if(bar&&bar.done&&!bar.q.length&&army.length<cap&&R.f>=110&&R.g>=20&&(!A.saving||warAny||army.length<4))train(bar,1);
+  if(tem&&tem.done&&!tem.q.length&&army.filter(a=>a.k==='pri').length<df.pri&&(!A.saving||warAny))train(tem,1);
   const threat=G.ents.find(e=>isU(e)&&e.o!==o&&e.o!=='n'&&(atWar(o,e.o)||(e.wanted&&e.wanted[o]>G.t))&&mine.some(m=>isB(m)&&D(e.x,e.y,m.x,m.y)<df.def));
   const foes=tribes().filter(t=>t!==o&&atWar(o,t));
   if(threat){army.forEach(a=>{if(!a.cmd||a.cmd.t==='amove'||a.cmd.t==='move')a.cmd={t:'amove',x:threat.x,y:threat.y}})}
@@ -634,7 +744,10 @@ function applyOp(o,op){
     for(const [tx,ty] of (op.tiles||[]).slice(0,40)){const b=placeB('fence',o,tx,ty);if(b){n++;first=first||b}else if(!canPay(o,ST.fence.cost)){tell(o,'Ran out of wood after '+n+' fence pieces');break}}
     if(first){gridDirty=true;let vs=(op.vils||[]).map(id=>M.get(id)).filter(v=>v&&v.o===o&&v.k==='vil');if(!vs.length){const v=nearest(first,e=>e.o===o&&e.k==='vil');if(v)vs=[v]}vs.forEach(v=>v.cmd={t:'build',id:first.id})}}
   else if(op.a==='rally'){const b=M.get(op.b);if(b&&b.o===o)b.rally=op.r}
-  else if(op.a==='declare'){if(G.tribes.includes(op.t))declare(o,op.t)}
+  else if(op.a==='declare'){if(G.tribes.includes(op.t))startWar(o,op.t)}
+  else if(op.a==='answer')answerPend(o,op.id,op.choice,op.amt);
+  else if(op.a==='demand'){if(G.tribes.includes(op.t))demandTribute(o,op.t,Math.max(10,op.amt|0))}
+  else if(op.a==='gift'){if(G.tribes.includes(op.t))sendGift(o,op.t,Math.max(10,op.amt|0))}
 }
 function confirmWar(t,then){
   const was=running;if(!NET.role)running=false;
@@ -656,7 +769,7 @@ function tap(sx,sy){
     const boats=su.filter(e=>e.k==='fish'&&e.carry),cogs=su.filter(e=>e.k==='cog');
     if(hit.k==='dock'&&hit.done&&(boats.length||cogs.length)){boats.forEach(v=>O(v,{t:'gather',id:null,r:'f'}));cogs.forEach(u=>O(u,tradeCmd(hit)));ordList(L);ping(hit.x,hit.y,'#e8b53a');if(cogs.length)msg('Trade cogs will sail to the far river mouth and back');return}
     if(vs.length&&ST[hit.k].drop&&hit.done&&vs.some(v=>v.carry)){vs.forEach(v=>{if(v.carry)O(v,{t:'gather',id:null,r:v.carry.r})});ordList(L);return}
-    sel=[hit.id];ui(true);return;
+    sel=[hit.id];focusT=null;ui(true);return;
   }
   if(!su.length){
     const b=sel.length&&M.get(sel[0]);
@@ -664,8 +777,8 @@ function tap(sx,sy){
       issue({a:'rally',b:b.id,r:hit&&hit.o==='n'?{t:'gather',id:hit.id,r:ST[hit.k].res,x:hit.x,y:hit.y}:{t:'move',x,y}});
       ping(x,y,'#e8b53a');msg('Rally point set');return;
     }
-    if(hit&&hit.o!=='n'&&!G.dead[hit.o]){msg(TNAME[hit.o]+' tribe · '+(atWar(ME,hit.o)?'at war with you':'at peace with you'));return}
-    sel=[];ui(true);return;
+    if(hit&&hit.o!=='n'&&!G.dead[hit.o]){focusT=hit.o;sel=[];ui(true);return}
+    sel=[];focusT=null;ui(true);return;
   }
   if(hit&&hit.o!=='n'){
     const pri=su.filter(u=>u.k==='pri'),fighters=su.filter(u=>isShip(hit)?u.k==='gal':(u.k==='sol'||u.k==='gal'||u.k==='vil'));
@@ -736,7 +849,7 @@ mm.addEventListener('pointerdown',ev=>{if(!running)return;mm.setPointerCapture(e
 mm.addEventListener('pointerup',()=>mm.onpointermove=null);
 
 /* ================= panel ================= */
-let lastHtml='',idleI=0;
+let lastHtml='',idleI=0,focusT=null,lastPr=null;
 function ui(force){
   if(!G)return;
   const R=G.res[ME]||{f:0,w:0,g:0};
@@ -745,7 +858,9 @@ function ui(force){
   const wars=G.tribes.filter(t=>t!==ME&&!G.dead[t]&&atWar(ME,t)).length;
   $('dip').classList.toggle('war',wars>0);
   const ents=sel.map(id=>M.get(id)).filter(Boolean),one=ents.length===1?ents[0]:null;
-  let txt='Tap to select · drag to look around · hold and drag to select a group',h='';
+  let txt=AGES[G.age&&G.age[ME]||0]+' Age · tap to select, drag to look around, hold and drag to select a group',h='';
+  if(focusT&&(G.dead[focusT]||ents.length))focusT=null;
+  renderPrompts();
   const btn=(a,label,sub,cls,ic)=>`<button data-a="${a}" class="${cls||''}" aria-label="${label}">${ic||''}<span>${label}</span>${sub?`<small>${sub}</small>`:''}</button>`;
   const bb=k=>btn('build:'+k,SHORT[k]||ST[k].name,costHtml(ST[k].cost),'main'+(canPay(ME,ST[k].cost)?'':' no'),iconImg(k));
   if(placing){
@@ -754,20 +869,44 @@ function ui(force){
   }else if(one&&isB(one)){
     txt=ST[one.k].name+(one.done?' · '+Math.ceil(one.hp)+'/'+one.mhp+' HP':' · under construction');
     if(one.done&&one.hp<one.mhp)h+=btn('repair','Repair','','main',UIC.hammer);
-    if(one.done&&TRAIN[one.k]){for(const k of TRAIN[one.k])h+=btn('train:'+k,SHORT[k]||ST[k].name,costHtml(ST[k].cost),'main'+(canPay(ME,ST[k].cost)?'':' no'),iconImg(k));txt+=(one.q.length?' · training '+one.q.length:'')+' · tap the map to set a rally point'}
+    if(one.done&&one.k==='school'){const a=(G.age[ME]||0)+1,busy=one.q.length;
+      if(a<=MAXAGE)h+=btn('train:age',AGES[a],costHtml(ageCost(a)),'main'+(!busy&&canPay(ME,ageCost(a))?'':' no'),UIC.book);
+      txt+=busy?' · studying the '+AGES[a]+' Age':a<=MAXAGE?' · study here to reach the next age':' · final age reached'}
+    else if(one.done&&TRAIN[one.k]){for(const k of TRAIN[one.k])h+=btn('train:'+k,SHORT[k]||ST[k].name,costHtml(ST[k].cost),'main'+(canPay(ME,ST[k].cost)?'':' no'),iconImg(k));txt+=(one.q.length?' · training '+one.q.length:'')+' · tap the map to set a rally point'}
     if(one.k==='farm')txt+=one.done?(farmFree(one)?' · no farmer':' · being farmed'):'';
   }else if(ents.length){
     const n={vil:0,sol:0,pri:0,fish:0,cog:0,gal:0};ents.forEach(e=>n[e.k]++);
     txt=Object.keys(n).filter(k=>n[k]).map(k=>n[k]+' '+ST[k].name.toLowerCase()+(n[k]>1?'s':'')).join(', ');
     if(one&&one.k==='pri'&&one.faith>0)txt+=' · resting before next conversion';
     if(n.vil)txt+=' · tap a damaged building to repair it';
-    if(n.vil)h+=bb('farm')+bb('store')+(G.sea?bb('dock'):'')+bb('fence')+'<i class="br"></i>'+bb('barracks')+bb('temple')+bb('tower');
+    if(n.vil)h+=bb('farm')+bb('store')+(G.sea?bb('dock'):'')+bb('fence')+'<i class="br"></i>'+bb('barracks')+bb('temple')+bb('tower')+bb('school');
     if(n.cog)txt+=' · tap your dock to start a trade route';
+  }
+  if(focusT&&!placing&&!ents.length){const t=focusT,g=Math.floor(R.g);
+    txt=TNAME[t]+' tribe · '+AGES[G.age[t]||0]+' Age · '+mood(ME,t)+(atWar(ME,t)?' · paying your demand ends the war':'');
+    const gd=a=>`<b style="color:${RESC.g}">●</b>${a}`;
+    h+=btn('dem:100','Demand',gd(100),'main',UIC.hand)+btn('dem:300','Demand',gd(300),'main',UIC.hand)+btn('gift:50','Gift',gd(50),'main'+(g>=50?'':' no'),UIC.gift)+btn('gift:150','Gift',gd(150),'main'+(g>=150?'':' no'),UIC.gift);
   }
   if(!placing&&!(ents.length&&ents.some(e=>e.k==='vil')))h+='<i class="br"></i>'+btn('army','Army','','u',UIC.swords)+btn('idle','Idle','','u',iconImg('vil'))+btn('home','Home','','u',iconImg('tc'))+(sel.length?btn('clear','Clear','','u',UIC.x):'');
   $('itxt').textContent=txt;
   if(force||h!==lastHtml){lastHtml=h;$('btns').innerHTML=h}
 }
+function renderPrompts(){
+  const el=$('prompt');if(!el)return;
+  const list=(G.pend||[]).filter(p=>p.who===ME),g=Math.floor((G.res[ME]||{}).g||0);
+  const key=list.map(p=>p.id+':'+Math.ceil(p.until-G.t)+':'+(g>=(p.amt||0))).join('|');
+  if(key===lastPr)return;lastPr=key;
+  el.hidden=!list.length;
+  el.innerHTML=list.map(p=>{const n=TNAME[p.a],m=TNAME[p.b],left=Math.max(0,Math.ceil(p.until-G.t));let t='',b='';
+    const B=(ch,label,amt,dis)=>`<button data-pid="${p.id}" data-ch="${ch}" data-amt="${amt||0}" ${dis?'disabled':''}>${label}</button>`;
+    if(p.kind==='ask'){t=`The <b style="color:${TEAM[p.a][0]}">${n}</b> tribe is about to declare war! Pay <b>${p.amt} gold</b> to keep the peace?`;b=B('pay','Pay '+p.amt,0,g<p.amt)+B('no','Refuse')}
+    else if(p.kind==='offer'){t=`The <b style="color:${TEAM[p.b][0]}">${m}</b> tribe offers <b>${p.amt} gold</b> to avoid war.`;b=B('accept','Accept')+B('no','Declare war')}
+    else if(p.kind==='plea'){t=`The <b style="color:${TEAM[p.a][0]}">${n}</b> tribe is about to declare war. Offer them tribute?`;b=[100,250,500].map(a=>B('offer',a+' gold',a,g<a)).join('')+B('no','No')}
+    else if(p.kind==='demand'){t=`The <b style="color:${TEAM[p.a][0]}">${n}</b> tribe demands <b>${p.amt} gold</b>.`;b=B('pay','Pay',0,g<p.amt)+B('no','Refuse')}
+    return `<div class="pr"><p>${t} <span class="left">${left}s</span></p><div class="prb">${b}</div></div>`}).join('');
+}
+document.addEventListener('click',ev=>{const b=ev.target.closest('#prompt button');if(!b)return;issue({a:'answer',id:+b.dataset.pid,choice:b.dataset.ch,amt:+b.dataset.amt});lastPr=null;b.closest('.pr').remove();if(!$('prompt').children.length)$('prompt').hidden=true;
+  if(!NET.role||NET.role==='host')setTimeout(()=>ui(true),0)});
 function centerOn(e){const [sx,sy]=iso(e.x,e.y);cam.x=sx;cam.y=sy;clampCam()}
 $('btns').addEventListener('click',ev=>{
   const b=ev.target.closest('button');if(!b||!running)return;
@@ -775,11 +914,13 @@ $('btns').addEventListener('click',ev=>{
   if(a==='train'){const e=M.get(sel[0]);if(e)issue({a:'train',b:e.id,k:arg})}
   else if(a==='build'){if(canPay(ME,ST[arg].cost)){placing=arg;ghost=null}else msg('Need '+costTxt(ST[arg].cost))}
   else if(a==='cancel'){placing=null;ghost=null}
+  else if(a==='dem'&&focusT){issue({a:'demand',t:focusT,amt:+arg})}
+  else if(a==='gift'&&focusT){issue({a:'gift',t:focusT,amt:+arg})}
   else if(a==='repair'){const b2=M.get(sel[0]);if(b2){const vs=G.ents.filter(v=>v.o===ME&&v.k==='vil').sort((p,q)=>(p.cmd?1:0)-(q.cmd?1:0)||D(p.x,p.y,b2.x,b2.y)-D(q.x,q.y,b2.x,b2.y)).slice(0,2);if(vs.length){ordList(vs.map(v=>[v.id,{t:'repair',id:b2.id}]));msg('Two villagers are on their way to repair it')}else msg('No villagers to repair it')}}
   else if(a==='army'){sel=G.ents.filter(e=>e.o===ME&&isMil(e)).map(e=>e.id);if(!sel.length)msg('No soldiers, priests or galleys yet')}
   else if(a==='idle'){const idle=G.ents.filter(e=>e.o===ME&&e.k==='vil'&&!e.cmd);if(idle.length){const v=idle[idleI++%idle.length];sel=[v.id];centerOn(v)}else msg('No idle villagers')}
   else if(a==='home'){const t=G.ents.find(e=>e.o===ME&&e.k==='tc');if(t){centerOn(t);sel=[t.id]}}
-  else if(a==='clear')sel=[];
+  else if(a==='clear'){sel=[];focusT=null}
   ui(true);
 });
 
