@@ -48,6 +48,7 @@ function applyOp(o,op){
     if(first){gridDirty=true;let vs=(op.vils||[]).map(id=>M.get(id)).filter(v=>v&&v.o===o&&v.k==='vil');if(!vs.length){const v=nearest(first,e=>e.o===o&&e.k==='vil');if(v)vs=[v]}vs.forEach(v=>v.cmd={t:'build',id:first.id})}}
   else if(op.a==='rally'){const b=M.get(op.b);if(b&&b.o===o)b.rally=op.r}
   else if(op.a==='declare'){if(G.tribes.includes(op.t))startWar(o,op.t)}
+  else if(op.a==='gate'){const e=M.get(op.id);if(e&&e.o===o&&e.k==='fence'&&e.done){e.open=!e.open;gridDirty=true}}
   else if(op.a==='egg'){if(String(op.code)==='2001'&&!G.dead[o]){const goal=9;if((G.age[o]||0)<goal){while((G.age[o]||0)<goal)advance(o);for(const t of G.tribes)if(t!==o)tell(t,'The '+TNAME[o]+' tribe leapt straight into the Space Age!')}}}
   else if(op.a==='del'){for(const id of (op.ids||[]).slice(0,400)){const e=M.get(id);if(e&&e.o===o&&e.k!=='tc'&&!isR(e)){e.hp=0;if(isB(e))gridDirty=true}}}
   else if(op.a==='answer')answerPend(o,op.id,op.choice,op.amt);
@@ -70,6 +71,7 @@ function tap(sx,sy){
     const vs=su.filter(v=>v.k==='vil');
     if(vs.length&&isB(hit)&&!hit.done){vs.forEach(v=>O(v,{t:'build',id:hit.id}));ordList(L);ping(hit.x,hit.y,'#fff');return}
     if(vs.length&&isB(hit)&&hit.done&&hit.hp<hit.mhp&&!(hit.k==='farm'&&farmFree(hit))){vs.forEach(v=>O(v,{t:'repair',id:hit.id}));ordList(L);ping(hit.x,hit.y,'#e8b53a');msg('Repairing the '+ST[hit.k].name.toLowerCase()+' (uses a little wood)');return}
+    if(hit.k==='fence'&&hit.done){issue({a:'gate',id:hit.id});msg(hit.open?'Gate closed':'Gate open: anyone can pass until you tap it again');ping(hit.x,hit.y,'#fff');return}
     if(vs.length&&hit.k==='farm'&&hit.done){const v=vs.find(v=>farmFree(hit,v));if(v){O(v,{t:'gather',id:hit.id,r:'f'});ordList(L);ping(hit.x,hit.y,'#fff')}else msg('That farm already has a farmer');return}
     const boats=su.filter(e=>e.k==='fish'&&e.carry),cogs=su.filter(e=>e.k==='cog');
     if(hit.k==='dock'&&hit.done&&(boats.length||cogs.length)){boats.forEach(v=>O(v,{t:'gather',id:null,r:'f'}));cogs.forEach(u=>O(u,tradeCmd(hit)));ordList(L);ping(hit.x,hit.y,'#e8b53a');if(cogs.length)msg('Trade cogs will sail to the far river mouth and back');return}
