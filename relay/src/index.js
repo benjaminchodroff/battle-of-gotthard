@@ -17,6 +17,7 @@ import { DurableObject } from "cloudflare:workers";
 
 const MAX_GUESTS = 3;
 const HOST_GRACE_MS = 10 * 60 * 1000; // guests wait this long for a host who dropped
+const IDLE_MS = 60 * 60 * 1000;       // a game nobody has used (no orders or chat) for this long is purged
 const CODE_RE = /^[A-Z0-9]{4,8}$/;
 const KINGDOMS = ["Akkad", "Sumer", "Elam", "Assyria", "Babylon", "Mitanni", "Hatti", "Urartu", "Lydia", "Phrygia", "Media", "Parthia",
   "Kush", "Nubia", "Axum", "Saba", "Dilmun", "Magan", "Punt", "Carthage", "Numidia", "Troy", "Mycenae", "Minoa", "Sparta", "Athens",
@@ -87,8 +88,9 @@ export class Room extends DurableObject {
       this.ctx.acceptWebSocket(server, ["host"]);
       server.serializeAttachment({ role: "host", gid });
       const back = !!meta.hostGoneAt;
-      await this.ctx.storage.put("meta", { ...meta, gid, code, device, region: regionOf(req.cf), hostGoneAt: 0 });
-      await this.ctx.storage.deleteAlarm();
+      const lastUse = back || !meta.lastUse ? Date.now() : meta.lastUse;
+      await this.ctx.storage.put("meta", { ...meta, gid, code, device, region: regionOf(req.cf), hostGoneAt: 0, lastUse });
+      await this.ctx.storage.setAlarm(lastUse + IDLE_MS);
       this.ev(server, { ev: "region", region: regionOf(req.cf) });
       if (meta.name) this.ev(server, { ev: "name", name: meta.name });
       // tell the (returning) host who is still here, and tell guests the host is back
@@ -129,7 +131,9 @@ export class Room extends DurableObject {
       for (const g of (to === "*" ? this.sockets("guest") : this.sockets(to))) { try { g.send(payload); } catch {} }
     } else if (a.role === "guest") {
       const hosts = this.sockets("host");
-      if (hosts.length) { for (const h of hosts) { try { h.send(a.id + "|" + msg); } catch {} } return; }
+      if (hosts.length) { for (const h of hosts) { try { h.send(a.id + "|" + msg); } catch {} } }
+      if (msg.length < 2000 && !msg.includes('"t":"ping"') && !msg.includes('"t":"ack"')) this.used(Date.now());
+      if (hosts.length) return;
       // host away: let the waiting guests keep chatting with each other
       if (msg.length < 600 && msg.includes('"t":"chat"')) {
         let text = ""; try { text = clean(JSON.parse(msg).text, 200); } catch {}
@@ -143,7 +147,11 @@ export class Room extends DurableObject {
   async info(ws, raw) {
     let d; try { d = JSON.parse(raw); } catch { return; }
     const meta = await this.meta();
+    // the host reports how many seconds the game has gone without orders or chat
+    const idle = Math.max(0, Number(d.idle) || 0) * 1000;
+    if (idle >= IDLE_MS) { await this.purge(); return; }
     const next = { ...meta, wanted: Math.max(2, Math.min(4, d.wanted | 0 || 4)), locked: !!d.locked };
+    if (Date.now() - idle > (meta.lastUse || 0) + 60000) next.lastUse = Date.now() - idle;
     if (!next.name) next.name = await this.lobby().claimName(meta.code || "", "");
     await this.ctx.storage.put("meta", next);
     if (!meta.name) this.ev(ws, { ev: "name", name: next.name });
@@ -183,6 +191,21 @@ export class Room extends DurableObject {
   }
   async webSocketError(ws) { await this.webSocketClose(ws, 1006); }
 
+  // remember the last time anyone used the game (written at most once a minute)
+  async used(t) {
+    if (t - (this.lastSeenUse || 0) < 60000) return; // cheap in-memory check first
+    this.lastSeenUse = t;
+    const meta = await this.meta();
+    if (t - (meta.lastUse || 0) < 60000) return;
+    await this.ctx.storage.put("meta", { ...meta, lastUse: t });
+  }
+  // nobody used the game for 60 minutes: close it for everyone and free its name
+  async purge() {
+    const meta = await this.meta();
+    for (const w of [...this.sockets("guest"), ...this.sockets("host")]) { this.ev(w, { ev: "closed", why: "idle" }); try { w.close(4007, "idle"); } catch {} }
+    await this.lobby().remove(meta.code || "");
+    await this.ctx.storage.deleteAll();
+  }
   // the host closed the game on purpose
   async alarmNow() {
     const meta = await this.meta();
@@ -192,7 +215,13 @@ export class Room extends DurableObject {
   }
   // the host never came back: end the game for everyone and free the name
   async alarm() {
-    if (this.sockets("host").length) return;
+    if (this.sockets("host").length) {
+      const meta = await this.meta();
+      const last = meta.lastUse || Date.now();
+      if (Date.now() - last >= IDLE_MS) { await this.purge(); return; }
+      await this.ctx.storage.setAlarm(last + IDLE_MS);
+      return;
+    }
     const meta = await this.meta();
     for (const g of this.sockets("guest")) { this.ev(g, { ev: "closed" }); try { g.close(4005, "closed"); } catch {} }
     await this.lobby().remove(meta.code || "");

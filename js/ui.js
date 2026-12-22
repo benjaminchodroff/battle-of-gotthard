@@ -33,7 +33,7 @@ function pick(sx,sy){
 function ping(x,y,c){pings.push({x,y,c,l:.5})}
 
 /* actions: applied directly when you are the host (or solo), sent to the host when you are a guest */
-function issue(op){if(typeof NET!=='undefined'&&NET.role==='client')NET.sendHost({t:'op',op});else applyOp(ME,op)}
+function issue(op){if(typeof NET!=='undefined')NET.lastUse=Date.now();if(typeof NET!=='undefined'&&NET.role==='client')NET.sendHost({t:'op',op});else applyOp(ME,op)}
 function ordList(L){if(L.length)issue({a:'ord',list:L})}
 const CMDS=new Set(['move','amove','atk','conv','gather','build','repair','trade','flee']);
 function applyOp(o,op){
