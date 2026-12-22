@@ -109,6 +109,24 @@ function tap(sx,sy){
 const ptr=new Map();let gest=null,lpT=null,sbox=null;
 function clampCam(){cam.x=Math.max(-MW*K,Math.min(MW*K,cam.x));cam.y=Math.max(0,Math.min(MW*K,cam.y));cam.z=Math.max(.45,Math.min(2.4,cam.z))}
 function lineTiles(a,b){const out=[];let [x0,y0]=a;const [x1,y1]=b,dx=Math.abs(x1-x0),dy=Math.abs(y1-y0),sx=x0<x1?1:-1,sy=y0<y1?1:-1;let er=dx-dy;for(let k=0;k<60;k++){out.push([x0,y0]);if(x0===x1&&y0===y1)break;const e2=2*er;if(e2>-dy){er-=dy;x0+=sx}if(e2<dx){er+=dx;y0+=sy}}return out}
+// Show the outline right away: the nearest open spot to the selected villagers (if on screen), else the screen centre
+function suggestGhost(){
+  const vs=selU().filter(e=>e.k==='vil');let cx,cy;
+  const [wx,wy]=unIso(cam.x,cam.y);
+  if(vs.length){cx=vs.reduce((s,e)=>s+e.x,0)/vs.length;cy=vs.reduce((s,e)=>s+e.y,0)/vs.length;const [sx,sy]=iso(cx,cy);if(Math.abs(sx-cam.x)>cw/2/cam.z*.8||Math.abs(sy-cam.y)>ch/2/cam.z*.8){cx=wx;cy=wy}}else{cx=wx;cy=wy}
+  const [t0,u0]=tileFor(placing,cx,cy);
+  // prefer open ground in front of (below on screen) the villagers, so tall buildings don't hide the outline
+  let best=null,bs=1e9;
+  for(let dy=-12;dy<=12;dy++)for(let dx=-12;dx<=12;dx++){const tx=t0+dx,ty=u0+dy;if(!validB(placing,tx,ty))continue;
+    const s=Math.hypot(dx,dy)-.7*(dx+dy)+(dx+dy<2?6:0);if(s<bs){bs=s;best=[tx,ty]}}
+  if(!best){ghost=null;return}
+  const [tx,ty]=best;ghost=placing==='fence'?{start:[tx,ty],tx,ty,tiles:[[tx,ty,true]],ok:true,hint:1}:{tx,ty,ok:canPay(ME,ST[placing].cost)};
+}
+function placeGhost(){
+  if(!placing||!ghost||placing==='fence')return;
+  if(ghost.ok){const n=ST[placing].n;issue({a:'place',k:placing,tx:ghost.tx,ty:ghost.ty,vils:selU().filter(e=>e.k==='vil').map(e=>e.id)});ping((ghost.tx+n/2)*TS,(ghost.ty+n/2)*TS,'#fff');placing=null;ghost=null;ui(true)}
+  else msg(canPay(ME,ST[placing].cost)?"Can't build there, try open ground":'Not enough resources');
+}
 function updGhost(cx,cy){const [sx,sy]=toIso(cx,cy),[x,y]=unIso(sx,sy),[tx,ty]=tileFor(placing,x,y);if(placing==='fence'){const st=ghost&&ghost.start||[tx,ty];let w=G.res[ME].w;const tiles=lineTiles(st,[tx,ty]).slice(0,40).map(([a,b])=>{const ok=validB('fence',a,b)&&w>=5;if(ok)w-=5;return[a,b,ok]});ghost={start:st,tx,ty,tiles,ok:tiles.some(t=>t[2])};return}
   ghost={tx,ty,ok:validB(placing,tx,ty)&&canPay(ME,ST[placing].cost)}}
 cv.addEventListener('pointerdown',ev=>{
@@ -185,7 +203,8 @@ function ui(force){
   const bb=k=>btn('build:'+k,SHORT[k]||ST[k].name,costHtml(ST[k].cost),'main'+(canPay(ME,ST[k].cost)?'':' no'),iconImg(k));
   if(placing){
     txt=placing==='fence'?'Drag along the ground to draw a fence line (5 wood per piece), then lift your finger':'Drag to position the '+ST[placing].name.toLowerCase()+', lift your finger to place it';
-    h=btn('cancel','Cancel','','main',UIC.x);
+    if(placing!=='fence'&&ghost&&ghost.ok)txt='Drag to move the '+ST[placing].name.toLowerCase()+' or tap Build here';
+    h=(placing!=='fence'?btn('placeok','Build here','','main'+(ghost&&ghost.ok?'':' no'),UIC.hammer):'')+btn('cancel','Cancel','','main',UIC.x);
   }else if(one&&isB(one)){
     txt=ST[one.k].name+(one.done?' · '+Math.ceil(one.hp)+'/'+one.mhp+' HP':' · under construction');
     if(one.done&&one.hp<one.mhp)h+=btn('repair','Repair','','main',UIC.hammer);
@@ -254,7 +273,8 @@ $('btns').addEventListener('click',ev=>{
   const b=ev.target.closest('button');if(!b||!running)return;
   const [a,arg]=b.dataset.a.split(':');
   if(a==='train'){const e=M.get(sel[0]);if(e)issue({a:'train',b:e.id,k:arg})}
-  else if(a==='build'){if(canPay(ME,ST[arg].cost)){placing=arg;ghost=null}else msg('Need '+costTxt(ST[arg].cost))}
+  else if(a==='build'){if(canPay(ME,ST[arg].cost)){placing=arg;ghost=null;suggestGhost()}else msg('Need '+costTxt(ST[arg].cost))}
+  else if(a==='placeok'){placeGhost()}
   else if(a==='cancel'){placing=null;ghost=null}
   else if(a==='dem'&&focusT){issue({a:'demand',t:focusT,amt:+arg})}
   else if(a==='gift'&&focusT){issue({a:'gift',t:focusT,amt:+arg})}
