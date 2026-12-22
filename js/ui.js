@@ -217,7 +217,7 @@ function ui(force){
     h=(placing!=='fence'?btn('placeok','Build here','','main'+(ghost&&ghost.ok?'':' no'),UIC.hammer):'')+btn('cancel','Cancel','','main',UIC.x);
   }else if(one&&isB(one)){
     txt=ST[one.k].name+(one.done?' · '+Math.ceil(one.hp)+'/'+one.mhp+' HP':' · under construction');
-    if(one.done&&one.hp<one.mhp)h+=btn('repair','Repair','','main',UIC.hammer);
+    if(one.done&&one.o===ME)h+=btn('repair','Repair',one.hp<one.mhp?'':'Full health','main'+(one.hp<one.mhp?'':' no'),UIC.hammer); // greyed out until it is damaged
     if(one.done&&one.k==='school'){const a=(G.age[ME]||0)+1,busy=one.q.length;
       if(a<=MAXAGE)h+=btn('train:age',AGES[a],costHtml(ageCost(a)),'main'+(!busy&&canPay(ME,ageCost(a))?'':' no'),UIC.book);
       txt+=busy?' · studying the '+AGES[a]+' Age':a<=MAXAGE?' · study here to reach the next age':' · final age reached'}
@@ -289,7 +289,7 @@ $('btns').addEventListener('click',ev=>{
   else if(a==='cancel'){placing=null;ghost=null}
   else if(a==='dem'&&focusT){issue({a:'demand',t:focusT,amt:+arg})}
   else if(a==='gift'&&focusT){issue({a:'gift',t:focusT,amt:+arg})}
-  else if(a==='repair'){const b2=M.get(sel[0]);if(b2){const vs=G.ents.filter(v=>v.o===ME&&v.k==='vil').sort((p,q)=>(p.cmd?1:0)-(q.cmd?1:0)||D(p.x,p.y,b2.x,b2.y)-D(q.x,q.y,b2.x,b2.y)).slice(0,2);if(vs.length){ordList(vs.map(v=>[v.id,{t:'repair',id:b2.id}]));msg('Two villagers are on their way to repair it')}else msg('No villagers to repair it')}}
+  else if(a==='repair'){const b2=M.get(sel[0]);if(b2&&b2.hp>=b2.mhp){msg('The '+ST[b2.k].name.toLowerCase()+' is at full health');return}if(b2){const vs=G.ents.filter(v=>v.o===ME&&v.k==='vil').sort((p,q)=>(p.cmd?1:0)-(q.cmd?1:0)||D(p.x,p.y,b2.x,b2.y)-D(q.x,q.y,b2.x,b2.y)).slice(0,2);if(vs.length){ordList(vs.map(v=>[v.id,{t:'repair',id:b2.id}]));msg('Two villagers are on their way to repair it')}else msg('No villagers to repair it')}}
   else if(a==='army'){sel=G.ents.filter(e=>e.o===ME&&e.k==='sol').map(e=>e.id);focusT=null;if(!sel.length)msg('No soldiers yet')}
   else if(a==='pris'){sel=G.ents.filter(e=>e.o===ME&&e.k==='pri').map(e=>e.id);focusT=null;if(!sel.length)msg('No priests yet. Train them at a temple.')}
   else if(a==='del'){delAsk=sel.join(',')}
