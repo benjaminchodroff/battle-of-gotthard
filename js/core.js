@@ -17,6 +17,11 @@ const ST={
   tower:{hp:350,n:2,b:1,cost:{w:100,g:25},bt:20,rng:85,atk:5,cd:1.4,name:'Watchtower'},
   fence:{hp:160,n:1,b:1,cost:{w:5},bt:3,name:'Fence'},
   school:{hp:300,n:3,b:1,cost:{w:160},bt:25,name:'School'},
+  airport:{hp:500,n:4,b:1,cost:{w:250,g:100},bt:35,age:8,name:'Airport'},
+  tele:{hp:300,n:2,b:1,cost:{w:150,g:150},bt:20,age:10,walk:1,name:'Teleporter'},
+  plane:{hp:120,spd:70,cost:{w:150,g:60},t:14,r:6,air:1,cap:8,age:8,name:'Passenger plane'},
+  bomber:{hp:160,spd:52,atk:55,cd:3.5,cost:{w:220,g:150},t:20,r:6,air:1,age:8,name:'Bomber'},
+  jet:{hp:180,spd:95,atk:12,rng:50,cd:.9,cost:{w:200,g:250},t:20,r:6,air:1,age:9,name:'Fighter jet'},
   fish:{hp:60,spd:26,cost:{w:60},t:8,r:6,ship:1,name:'Fishing boat'},
   cog:{hp:80,spd:24,cost:{w:100},t:12,r:7,ship:1,name:'Trade cog'},
   gal:{hp:120,spd:25,atk:6,rng:55,cd:1.6,sight:85,cost:{w:120,g:40},t:14,r:7,ship:1,name:'Fire galley'},
@@ -25,12 +30,12 @@ const ST={
   bush:{r:4,amt:150,res:'f',name:'Berry bush'},
   gold:{r:6,amt:400,res:'g',name:'Gold mine'}
 };
-const TRAIN={tc:['vil'],barracks:['sol'],temple:['pri'],dock:['fish','cog','gal'],school:['age']};
+const TRAIN={tc:['vil'],barracks:['sol'],temple:['pri'],dock:['fish','cog','gal'],school:['age'],airport:['plane','bomber','jet','sat']};
 const MAXAGE=10;
 const ageCost=a=>({f:Math.round(250*Math.pow(1.35,a-1)/10)*10,g:Math.round(120*Math.pow(1.35,a-1)/10)*10});
 const ageTime=a=>20+6*a;
 const mult=o=>Math.pow(1.12,(G.age&&G.age[o])||0);
-const qTime=(b,k)=>k==='age'?ageTime(((G.age&&G.age[b.o])||0)+1):ST[k].t;
+const qTime=(b,k)=>k==='age'?ageTime(((G.age&&G.age[b.o])||0)+1):k==='sat'?45:ST[k].t;
 const TEAM={p:['#3a7be0','#2a5db0','#1d4386'],e1:['#d8453a','#ad3027','#7f1f19'],e2:['#9a5ad6','#7a40b2','#56297f'],e3:['#e8862a','#c06a18','#8a4a0e']};
 const TNAME={p:'Blue',e1:'Red',e2:'Purple',e3:'Orange'};
 const MMC={p:'#6fa8ff',e1:'#ff6a5c',e2:'#c99bff',e3:'#ffb15c'};
@@ -62,7 +67,7 @@ const D=(ax,ay,bx,by)=>Math.hypot(ax-bx,ay-by);
 const TIX={p:1,e1:2,e2:3,e3:4};
 const wkey=(a,b)=>a<b?a+'|'+b:b+'|'+a;
 const atWar=(a,b)=>!!G.war[wkey(a,b)];
-const canHit=(a,b)=>b.o!=='n'&&b.o!==a.o&&!G.dead[b.o]&&!b.away&&(atWar(a.o,b.o)||(b.wanted&&b.wanted[a.o]>G.t));
+const canHit=(a,b)=>b.o!=='n'&&b.o!==a.o&&!G.dead[b.o]&&!b.away&&(!ST[b.k].air||a.k==='jet'||(a.k==='tower'&&(G.age[a.o]||0)>=8))&&(atWar(a.o,b.o)||(b.wanted&&b.wanted[a.o]>G.t));
 const tribes=()=>G.tribes.filter(t=>!G.dead[t]);
 const human=t=>!!(G.humans&&G.humans[t]);
 function tell(o,text){if(o===ME)msg(text);else if(human(o)&&typeof NET!=='undefined'&&NET.role==='host')NET.ev.push(['msg',o,text])}
@@ -137,7 +142,7 @@ function newGame(){
   const spots=[['top'],['left','right'],['top','left','right']][foes-1];
   G={t:0,nid:1,seed,N,foes,sea:OPT.size!=='small',diff:OPT.diff,ents:[],tribes:ids,bases:{p:C.bottom},res:{},war:{},dead:{},ai:{},over:null};
   ids.forEach((t,i)=>{if(i)G.bases[t]=C[spots[i-1]];G.res[t]={f:200,w:200,g:100}});
-  G.age={};G.rel={};G.pend=[];G.pid=1;ids.forEach(t=>G.age[t]=0);
+  G.age={};G.rel={};G.pend=[];G.pid=1;G.sat={};G.tpt={};ids.forEach(t=>G.age[t]=0);
   const df=DF();
   G.humans={};humansList.forEach(t=>G.humans[t]=1);
   ids.filter(t=>!G.humans[t]).forEach(t=>{const w={};ids.forEach(u=>{if(u===t)return;w[u]=G.humans[u]?df.first*(.85+Math.random()*.6):df.first*(1+Math.random()*.9)});G.ai[t]={next:2+Math.random()*2,wave:1e9,warAt:w,grief:{}}});
@@ -197,12 +202,14 @@ function nearest(a,pred,max=1e9){
   }else for(const e of G.ents)test(e);
   return best;
 }
-const popOf=o=>G.ents.reduce((n,e)=>n+(e.o===o&&isU(e)?1:0)+(e.o===o&&isB(e)?e.q.filter(k=>k!=='age').length:0),0);
+const popOf=o=>G.ents.reduce((n,e)=>n+(e.o===o&&isU(e)?1:0)+(e.o===o&&isB(e)?e.q.filter(k=>k!=='age'&&k!=='sat').length:0),0);
 const canPay=(o,c)=>Object.keys(c).every(r=>G.res[o][r]>=c[r]);
 const pay=(o,c)=>{for(const r in c)G.res[o][r]-=c[r]};
-const SHORT={store:'Store',tower:'Tower',fish:'Fisher',cog:'Cog',gal:'Galley',vil:'Villager',sol:'Soldier',pri:'Priest'};
+const SHORT={store:'Store',tower:'Tower',fish:'Fisher',cog:'Cog',gal:'Galley',vil:'Villager',sol:'Soldier',pri:'Priest',plane:'Plane',bomber:'Bomber',jet:'Jet',tele:'Teleport',airport:'Airport'};
 const costHtml=c=>Object.keys(c).map(r=>`<b style="color:${RESC[r]}">●</b>${c[r]}`).join(' ');
-const UIC={trash:'<svg viewBox="0 0 24 24" class="ic"><path d="M5 7h14M10 7V4h4v3" stroke="#e9e2cf" stroke-width="2" stroke-linecap="round" fill="none"/><path d="M7 7l1 13h8l1-13" fill="#c9493d"/><path d="M10.5 10v7M13.5 10v7" stroke="#f3c2bb" stroke-width="1.4"/></svg>',
+const UIC={sat:'<svg viewBox="0 0 24 24" class="ic"><rect x="9" y="9" width="6" height="6" fill="#d7dbe0"/><rect x="2" y="10" width="6" height="4" fill="#3a7be0"/><rect x="16" y="10" width="6" height="4" fill="#3a7be0"/><path d="M12 15v7" stroke="#ff6a5c" stroke-width="2"/></svg>',
+  tp:'<svg viewBox="0 0 24 24" class="ic"><ellipse cx="12" cy="18" rx="8" ry="3" fill="none" stroke="#7fe0ff" stroke-width="2"/><path d="M12 4v11M8 8v6M16 8v6" stroke="#bff0ff" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  trash:'<svg viewBox="0 0 24 24" class="ic"><path d="M5 7h14M10 7V4h4v3" stroke="#e9e2cf" stroke-width="2" stroke-linecap="round" fill="none"/><path d="M7 7l1 13h8l1-13" fill="#c9493d"/><path d="M10.5 10v7M13.5 10v7" stroke="#f3c2bb" stroke-width="1.4"/></svg>',
   book:'<svg viewBox="0 0 24 24" class="ic"><path d="M4 5c3-1 6-1 8 1v14c-2-2-5-2-8-1z" fill="#efe6cf"/><path d="M20 5c-3-1-6-1-8 1v14c2-2 5-2 8-1z" fill="#d8cdb0"/><path d="M12 6v14" stroke="#8b2e2e" stroke-width="1.4"/></svg>',
   hand:'<svg viewBox="0 0 24 24" class="ic"><circle cx="12" cy="12" r="8" fill="#e8b53a"/><circle cx="12" cy="12" r="5" fill="none" stroke="#a8801f" stroke-width="1.5"/><path d="M18 4l3 3M21 4l-3 3" stroke="#ff6a5c" stroke-width="2"/></svg>',
   gift:'<svg viewBox="0 0 24 24" class="ic"><rect x="4" y="10" width="16" height="10" rx="1.5" fill="#3a7be0"/><rect x="3" y="7" width="18" height="4" rx="1" fill="#5a96f0"/><path d="M12 7v13" stroke="#e8b53a" stroke-width="2.4"/><path d="M12 7c-2-4-6-3-4 0M12 7c2-4 6-3 4 0" stroke="#e8b53a" stroke-width="1.6" fill="none"/></svg>',
@@ -301,6 +308,10 @@ function defeat(o){
 function train(b,quiet,k){
   k=k||(TRAIN[b.k]||[])[0];
   if(!k||!b.done||!(TRAIN[b.k]||[]).includes(k))return false;
+  if(k==='sat'){if((G.age[b.o]||0)<10){if(!quiet)tell(b.o,'Satellites need the Interstellar Age');return false}
+    if(G.sat[b.o]||G.ents.some(s=>s.o===b.o&&s.q&&s.q.includes('sat'))){if(!quiet)tell(b.o,'You already have a satellite');return false}
+    if(!canPay(b.o,SAT_COST)){if(!quiet)tell(b.o,'A satellite needs '+costTxt(SAT_COST));return false}pay(b.o,SAT_COST);b.q.push('sat');return true}
+  if(ST[k].age&&(G.age[b.o]||0)<ST[k].age){if(!quiet)tell(b.o,ST[k].name+' needs the '+AGES[ST[k].age]+' Age');return false}
   if(k==='age'){const a=(G.age[b.o]||0)+1;
     if(a>MAXAGE){if(!quiet)tell(b.o,'You have reached the final age');return false}
     if(G.ents.some(s=>s.o===b.o&&s.k==='school'&&s.q.length)){if(!quiet)tell(b.o,'Your tribe is already studying the next age');return false}
@@ -376,6 +387,7 @@ function astar(x0,y0,x1,y1,nv,o){
 function step(u,x,y,reach,dt){
   const d=D(u.x,u.y,x,y),nv=!!ST[u.k].ship;
   if(d<=reach+.6){u.path=null;return true}
+  if(!nv&&!u._rh&&d>150){const r=routeHelp(u,x,y,d,dt);if(r!==undefined)return r}
   let tx=x,ty=y,lim=d-reach;
   u.lt=(u.lt||0)-dt;
   if(u.path||u.lt<=0){
@@ -421,12 +433,13 @@ function update(dt){
   const cell=new Map();for(const a of us){const k=(a.x>>4)*4096+(a.y>>4);let c=cell.get(k);if(!c)cell.set(k,c=[]);c.push(a)}
   for(const a of us){const ci=a.x>>4,cj=a.y>>4;
     for(let di=-1;di<=1;di++)for(let dj=-1;dj<=1;dj++){const c=cell.get((ci+di)*4096+cj+dj);if(!c)continue;
-      for(const b of c){if(b.id<=a.id||(a.k==='vil'&&b.k==='vil'))continue;const sa=!!ST[a.k].ship;if(sa!==!!ST[b.k].ship||a.away||b.away)continue;const SP=sa?13:8;
+      for(const b of c){if(b.id<=a.id||(a.k==='vil'&&b.k==='vil'))continue;const sa=!!ST[a.k].ship;if(sa!==!!ST[b.k].ship||a.away||b.away||ST[a.k].air||ST[b.k].air)continue;const SP=sa?13:8;
         let dx=b.x-a.x,dy=b.y-a.y;if(Math.abs(dx)>SP||Math.abs(dy)>SP)continue;
         if(Math.abs(dx)+Math.abs(dy)<.01){const r=Math.random()*6.28;dx=Math.cos(r)*.01;dy=Math.sin(r)*.01}
         const d=Math.hypot(dx,dy);if(d<SP){const p=(SP-d)/2;a.x-=dx/d*p;a.y-=dy/d*p;b.x+=dx/d*p;b.y+=dy/d*p}}}
   }
   for(const a of us){
+    if(ST[a.k].air||a.ride)continue;
     if(ST[a.k].ship){if(tile[tileOf(a.y)*N+tileOf(a.x)]<2&&a.px!=null){a.x=a.px;a.y=a.py}a.px=a.x;a.py=a.y;continue}
     for(const b of bs){if(b.open)continue;const h=half(b)+ST[a.k].r,dx=a.x-b.x,dy=a.y-b.y;
       if(Math.abs(dx)<h&&Math.abs(dy)<h){if(h-Math.abs(dx)<h-Math.abs(dy))a.x=b.x+Math.sign(dx||1)*h;else a.y=b.y+Math.sign(dy||1)*h}}
@@ -488,6 +501,7 @@ function updB(b,dt){
     if(b.qt>=qTime(b,k)){
       b.qt=0;b.q.shift();
       if(k==='age'){advance(b.o);return}
+      if(k==='sat'){G.sat[b.o]={next:G.t};tell(b.o,'Satellite in orbit! Tap Beam to strike any target.');for(const t of G.tribes)if(t!==b.o)tell(t,'The '+TNAME[b.o]+' tribe launched a satellite.');return}
       const [x,y]=spawnPos(b,k);const u=add(k,b.o,x,y);sfx(k==='vil'||k==='fish'||k==='cog'?'pop':'horn',null,null,b.o);
       if(k==='cog')startTrade(u,b);
       else if(b.rally&&!(ST[k].ship&&b.rally.t==='gather')){u.cmd={...b.rally};if(u.k!=='vil'&&u.cmd.t==='gather')u.cmd={t:'move',x:b.rally.x,y:b.rally.y}}
@@ -522,6 +536,8 @@ function spotted(u,T){
 }
 
 function updU(u,dt){
+  if(u.ride){rideTick(u);return}
+  if(ST[u.k].air){updAir(u,dt);return}
   const s=ST[u.k];u.mv=0;u.work=0;u.cd=Math.max(0,u.cd-dt);u.swing=Math.max(0,(u.swing||0)-dt);
   if(u.k==='pri')u.faith=Math.max(0,u.faith-dt);
   if(G.t-(u.skt||0)>1.2){
@@ -677,6 +693,7 @@ function ai(o){
   const capAge=A.spawned?Math.max(...G.tribes.filter(human).map(t=>G.age[t]||0))-1:99;
   if(sch&&sch.done&&!sch.q.length&&(G.age[o]||0)<Math.min(df.maxAge,capAge)&&G.t>(A.lastAge||0)+df.ageGap){const cst=ageCost((G.age[o]||0)+1);A.saving=!(R.f>=cst.f&&R.g>=cst.g);if(!A.saving&&train(sch,1,'age')){A.lastAge=G.t;A.saving=false}}else A.saving=false;
   const towers=has('tower').length,warAny=tribes().some(t=>t!==o&&atWar(o,t));
+  b=aiAir(o,A,R,df,b,toC,assign,has,warAny);
   if(!b&&bar&&towers<df.towers&&(warAny||G.t>240)&&R.w>=130&&R.g>=25){const p=toC(55,towers%2?-55:55);b=spiralB('tower',o,p[0],p[1]);if(b)assign(b,1)}
   const bushes=G.ents.filter(e=>e.k==='bush'&&drops.some(d=>edist(e,d)<160)).length;
   if(!b&&bushes<3&&farms.length<9&&R.w>=60){const p=toC(-25,10);b=spiralB('farm',o,p[0],p[1]);if(b)assign(b,1)}
