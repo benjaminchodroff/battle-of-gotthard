@@ -221,14 +221,17 @@ function msg(t){const m=$('msg');m.textContent=t;m.classList.add('on');clearTime
 const farmFree=(f,u)=>!G.ents.some(v=>v!==u&&v.k==='vil'&&v.cmd&&v.cmd.t==='gather'&&v.cmd.id===f.id);
 const isSrc=(e,r,u)=>isShip(u)?e.k==='shoal':((e.o==='n'&&e.k!=='shoal'&&ST[e.k].res===r)||(r==='f'&&e.k==='farm'&&e.o===u.o&&e.done&&farmFree(e,u)));
 function waterLen(u,x,y){const p=astar(u.x,u.y,x,y,1);if(!p)return Infinity;let L=0,px=u.x,py=u.y;for(const q of p){L+=D(px,py,q.x,q.y);px=q.x;py=q.y}return L+D(px,py,x,y)}
-function bestByWater(u,cands,pt){let best=null,bl=Infinity;for(const e of cands.sort((a,b)=>edist(u,a)-edist(u,b)).slice(0,5)){const [x,y]=pt(e),l=waterLen(u,x,y);if(l<bl){bl=l;best=e}}return best}
+function bestByWater(u,cands,pt,pen){let best=null,bl=Infinity;for(const e of cands.sort((a,b)=>edist(u,a)+(pen?pen(a):0)-edist(u,b)-(pen?pen(b):0)).slice(0,5)){const [x,y]=pt(e),l=waterLen(u,x,y)+(pen?pen(e):0);if(l<bl){bl=l;best=e}}return best}
+// how many of a tribe's boats are already working a fishing spot (or heading to a dock)
+function claims(o,key,id,skip){let n=0;for(const e of G.ents)if(e!==skip&&e.o===o&&e.k==='fish'&&(key==='dk'?e.dk===id&&e.carry:e.cmd&&e.cmd.t==='gather'&&e.cmd.id===id))n++;return n}
+const SHOAL_CAP=2;
 function autoGather(u,r,max){
-  if(isShip(u)){const sh=G.ents.filter(e=>e.k==='shoal'&&alive(e)&&!(u.bad&&u.bad[e.id]>G.t));const n=bestByWater(u,sh,e=>[e.x,e.y]);if(n){u.cmd={t:'gather',id:n.id,r:'f'};return true}return false}
+  if(isShip(u)){let sh=G.ents.filter(e=>e.k==='shoal'&&alive(e)&&!(u.bad&&u.bad[e.id]>G.t));const free=sh.filter(e=>claims(u.o,'g',e.id,u)<SHOAL_CAP);if(free.length)sh=free;const n=bestByWater(u,sh,e=>[e.x,e.y],e=>claims(u.o,'g',e.id,u)*120);if(n){u.cmd={t:'gather',id:n.id,r:'f'};return true}return false}
   const n=nearest(u,e=>isSrc(e,r,u),max);if(n){u.cmd={t:'gather',id:n.id,r};return true}return false}
 function dockFor(u){
   let d=u.dk&&M.get(u.dk);if(d&&alive(d)&&d.o===u.o&&d.done)return d;
   const ds=G.ents.filter(e=>e.o===u.o&&ST[e.k].wdrop&&e.done&&alive(e));if(!ds.length)return null;
-  d=ds.length===1?ds[0]:bestByWater(u,ds,e=>[e.x,e.y]);u.dk=d&&d.id;return d}
+  d=ds.length===1?ds[0]:bestByWater(u,ds,e=>[e.x,e.y],e=>claims(u.o,'dk',e.id,u)*25);u.dk=d&&d.id;return d}
 
 function declare(a,b){
   if(a===b||atWar(a,b)||G.dead[a]||G.dead[b])return;
@@ -645,7 +648,9 @@ function gather(u,c,T,dt){
   if(u.carry&&(u.carry.n>=(ST[u.k].ship?15:10)||!valid)){
     const sh=!!ST[u.k].ship,drop=sh?dockFor(u):nearest(u,e=>e.o===u.o&&ST[e.k].drop&&e.done);
     if(!drop){u.cmd=null;return}
-    if(stepTo(u,drop,sh?14:s.r+2,dt)){G.res[u.o][u.carry.r]+=u.carry.n;u.carry=null;u.dk=null}
+    // boats unload from anywhere close to the dock, so a crowd at the dock doesn't jam
+    if(stepTo(u,drop,sh?22:s.r+2,dt)||(sh&&edist(u,drop)<45&&u.stuck>.6)){G.res[u.o][u.carry.r]+=u.carry.n;u.carry=null;u.dk=null;
+      if(sh&&T&&T.k==='shoal'&&claims(u.o,'g',T.id,u)>=SHOAL_CAP)autoGather(u,'f')}   // spot got crowded: pick another
     return;
   }
   if(!valid){if(!autoGather(u,c.r,ST[u.k].ship?1e9:140))u.cmd=null;return}
