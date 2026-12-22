@@ -477,6 +477,7 @@ function update(dt){
   if(gridDirty)rebuildGrid();
   growLand(dt);
   if(typeof relicTick==='function')relicTick(dt);
+  tcAlarm(dt);
   bucketize();
   M=new Map(G.ents.map(e=>[e.id,e]));
   for(const e of G.ents.slice()){if(!alive(e))continue;if(isB(e))updB(e,dt);else if(isU(e))updU(e,dt)}
@@ -669,11 +670,12 @@ function updU(u,dt){
     case 'gather':gather(u,c,T,dt);break;
     case 'repair':{
       if(!T||!alive(T)||T.o!==u.o||!T.done){u.cmd=null;break}
-      if(T.hp>=T.mhp){if(!c.told){c.told=1;tell(T.o,ST[T.k].name+' repaired')}afterBuild(u,T);break}
+      if(c.help&&T.hp>=T.mhp*.97&&G.t-(T.hitT||-99)>8){helpBack(u);break}
+      if(T.hp>=T.mhp){if(c.help){helpBack(u);break}if(!c.told){c.told=1;tell(T.o,ST[T.k].name+' repaired')}afterBuild(u,T);break}
       if(stepTo(u,T,s.r+3,dt)){
         u.work=1;const add=Math.min(T.mhp-T.hp,T.mhp/40*dt);
         u.rw=(u.rw||0)+add/6;
-        if(u.rw>=1){if(G.res[u.o].w<1){tell(u.o,'Need wood to keep repairing');u.cmd=null;break}G.res[u.o].w-=1;u.rw-=1}
+        if(u.rw>=1){if(G.res[u.o].w<1){tell(u.o,'Need wood to keep repairing');if(c.help)helpBack(u);else u.cmd=null;break}G.res[u.o].w-=1;u.rw-=1}
         T.hp+=add;if(Math.random()<dt*2)sfx('hammer',T.x,T.y);
       }
       break;}
@@ -686,6 +688,33 @@ function updU(u,dt){
         if(T.bp>=bs.bt){T.done=1;tell(T.o,bs.name+' finished');sfx('chime',null,null,T.o);if(T.o===ME)ui(true);afterBuild(u,T)}
       }
       break;}
+  }
+}
+/* ---------- Town Center alarm ----------
+   When a Town Center is attacked, villagers are called home to repair it, closest first.
+   The call grows as its health falls: 5%, 10%, 20%, 50%, 75% and finally 100% of villagers.
+   Once it is back above 97% and no longer under attack, everyone returns to what they were doing. */
+const TC_ALARM=[[.95,.05],[.85,.10],[.70,.20],[.55,.50],[.40,.75],[.25,1]];
+function helpBack(u){
+  const b=u.cmd&&u.cmd.back;u.cmd=null;
+  if(b){const T=b.id!=null?M.get(b.id):null;if(b.id==null||(T&&alive(T)))u.cmd=b;else if(b.t==='gather'&&b.r)autoGather(u,b.r)}
+}
+function tcAlarm(dt){
+  G.alarmT=(G.alarmT||0)-dt;if(G.alarmT>0)return;G.alarmT=.5;
+  for(const tc of G.ents){
+    if(tc.k!=='tc'||!tc.done||!alive(tc)||tc.o==='n'||G.dead[tc.o])continue;
+    const f=tc.hp/tc.mhp,attacked=G.t-(tc.hitT||-99)<8;
+    const helpers=G.ents.filter(v=>v.k==='vil'&&v.o===tc.o&&v.cmd&&v.cmd.t==='repair'&&v.cmd.help&&v.cmd.id===tc.id);
+    if(f>=.97){const was=tc.alarm;tc.alarm=0;if(!attacked&&helpers.length){helpers.forEach(helpBack);if(was)tell(tc.o,'The Town Center is safe. Villagers are going back to work.')}continue}
+    if(!attacked)continue;
+    let st=0;TC_ALARM.forEach(([thr],i)=>{if(f<thr)st=i+1});
+    if(st<=(tc.alarm||0))continue;
+    tc.alarm=st;
+    const vils=G.ents.filter(v=>v.k==='vil'&&v.o===tc.o&&alive(v)&&!v.away&&!v.ride);
+    const want=Math.max(1,Math.ceil(vils.length*TC_ALARM[st-1][1]))-helpers.length;
+    const pool=vils.filter(v=>!(v.cmd&&v.cmd.t==='repair'&&v.cmd.id===tc.id)).sort((a,b)=>D(a.x,a.y,tc.x,tc.y)-D(b.x,b.y,tc.x,tc.y));
+    let n=0;for(const v of pool.slice(0,Math.max(0,want))){v.cmd={t:'repair',id:tc.id,help:1,back:v.cmd&&!v.cmd.help?v.cmd:(v.cmd&&v.cmd.back)||null};v.path=null;n++}
+    if(n)tell(tc.o,'Your Town Center is under attack! '+Math.round(TC_ALARM[st-1][1]*100)+'% of villagers are rushing back to repair it.');
   }
 }
 function afterBuild(u,T){
