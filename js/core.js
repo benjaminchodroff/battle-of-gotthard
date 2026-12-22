@@ -311,7 +311,7 @@ function train(b,quiet,k){
   if(k==='sat'){if((G.age[b.o]||0)<10){if(!quiet)tell(b.o,'Satellites need the Interstellar Age');return false}
     if(G.sat[b.o]||G.ents.some(s=>s.o===b.o&&s.q&&s.q.includes('sat'))){if(!quiet)tell(b.o,'You already have a satellite');return false}
     if(!canPay(b.o,SAT_COST)){if(!quiet)tell(b.o,'A satellite needs '+costTxt(SAT_COST));return false}pay(b.o,SAT_COST);b.q.push('sat');return true}
-  if(ST[k].age&&(G.age[b.o]||0)<ST[k].age){if(!quiet)tell(b.o,ST[k].name+' needs the '+AGES[ST[k].age]+' Age');return false}
+  if(k!=='age'&&ST[k].age&&(G.age[b.o]||0)<ST[k].age){if(!quiet)tell(b.o,ST[k].name+' needs the '+AGES[ST[k].age]+' Age');return false}
   if(k==='age'){const a=(G.age[b.o]||0)+1;
     if(a>MAXAGE){if(!quiet)tell(b.o,'You have reached the final age');return false}
     if(G.ents.some(s=>s.o===b.o&&s.k==='school'&&s.q.length)){if(!quiet)tell(b.o,'Your tribe is already studying the next age');return false}
