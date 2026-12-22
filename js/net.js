@@ -323,7 +323,7 @@ function renderLobby(s){
     return `<div class="trow"><i style="background:${TEAM[p.tribe][0]}"></i><div><b>${esc(p.name)}${me?' (you)':''}</b><small>${TNAME[p.tribe]} · ${st}</small></div>
     ${peer&&!p.connected&&p.ever?`<button class="sm" data-rc="${p.tribe}">Reconnect</button>`:''}${peer?`<button class="sm warn" data-kk="${p.tribe}">Remove</button>`:''}</div>`}).join('');
   const st=s.settings||NET.settings,canAdd=host&&!paused&&NET.peers.filter(p=>!p.kicked).length<3;
-  $('ls').innerHTML=host&&!paused?seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+seg2('size',['small','medium','large'],'Map size',st.size)+seg2('ai',[0,1,2,3].filter(n=>n<=3-NET.peers.filter(p=>!p.kicked).length),'Computer tribes',st.ai)
+  $('ls').innerHTML=host&&paused?seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+'<p class="dd">'+cap(st.size)+' map</p>':host&&!paused?seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+seg2('size',['small','medium','large'],'Map size',st.size)+seg2('ai',[0,1,2,3].filter(n=>n<=3-NET.peers.filter(p=>!p.kicked).length),'Computer tribes',st.ai)
     :`<p class="dd">${cap(st.diff)} · ${cap(st.size)} map · ${st.ai} computer tribe${st.ai===1?'':'s'}</p>`;
   const me=(s.players||[]).find(p=>p.tribe===ME);
   let acts='';
@@ -333,7 +333,7 @@ function renderLobby(s){
   else if(paused)acts+=`<button class="big" id="rdy">${me&&me.ready?'Ready ✓':"I'm ready"}</button>`;
   acts+='<button class="big alt" id="lv">Leave</button>';
   $('la').innerHTML=acts;
-  document.querySelectorAll('#ls .seg button').forEach(b=>b.onclick=()=>{const k=b.dataset.k;NET.settings[k]=k==='ai'?+b.dataset.v:b.dataset.v;lobbyChanged()});
+  document.querySelectorAll('#ls .seg button').forEach(b=>b.onclick=()=>{const k=b.dataset.k;NET.settings[k]=k==='ai'?+b.dataset.v:b.dataset.v;if(k==='diff'&&NET.phase!=='lobby'&&G){G.diff=b.dataset.v;sysChat&&sysChat('Difficulty changed to '+cap(b.dataset.v))}lobbyChanged()});
   document.querySelectorAll('[data-kk]').forEach(b=>b.onclick=()=>{if(b.dataset.sure){const p=NET.peers.find(q=>q.tribe===b.dataset.kk);if(p)kick(p)}else{b.dataset.sure=1;b.textContent='Tap to confirm'}});
   document.querySelectorAll('[data-rc]').forEach(b=>b.onclick=()=>{const p=NET.peers.find(q=>q.tribe===b.dataset.rc);if(p){p.rejoin=true;openPair(p)}});
   $('add')&&($('add').onclick=()=>{const t=freeSlot();if(!t)return;const p={tribe:t,name:'',connected:false};NET.peers.push(p);openPair(p)});
