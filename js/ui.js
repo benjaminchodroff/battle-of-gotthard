@@ -132,8 +132,13 @@ function placeGhost(){
 function updGhost(cx,cy){const [sx,sy]=toIso(cx,cy),[x,y]=unIso(sx,sy),[tx,ty]=tileFor(placing,x,y);if(placing==='fence'){const st=ghost&&ghost.start||[tx,ty];let w=G.res[ME].w;const tiles=lineTiles(st,[tx,ty]).slice(0,40).map(([a,b])=>{const ok=validB('fence',a,b)&&w>=5;if(ok)w-=5;return[a,b,ok]});ghost={start:st,tx,ty,tiles,ok:tiles.some(t=>t[2])};return}
   ghost={tx,ty,ok:validB(placing,tx,ty)&&canPay(ME,ST[placing].cost)}}
 cv.addEventListener('pointerdown',ev=>{
-  if(!running)return;cv.setPointerCapture(ev.pointerId);
-  ptr.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});
+  if(!running)return;
+  // a new first finger means every earlier finger is gone: drop any that never reported lifting,
+  // otherwise one stale point turns the next single touch into a broken "pinch"
+  if(ev.isPrimary){ptr.clear();gest=null;sbox=null}
+  for(const [id,p] of ptr)if(performance.now()-p.t>4000)ptr.delete(id);
+  try{cv.setPointerCapture(ev.pointerId)}catch(e){}
+  ptr.set(ev.pointerId,{x:ev.clientX,y:ev.clientY,t:performance.now()});
   clearTimeout(lpT);
   if(ptr.size===2){const [a,b]=[...ptr.values()];gest={k:'pinch',d:D(a.x,a.y,b.x,b.y),mx:(a.x+b.x)/2,my:(a.y+b.y)/2,z:cam.z};sbox=null;return}
   if(ptr.size>2)return;
@@ -143,7 +148,7 @@ cv.addEventListener('pointerdown',ev=>{
 });
 cv.addEventListener('pointermove',ev=>{
   if(!ptr.has(ev.pointerId)||!gest)return;
-  ptr.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});
+  ptr.set(ev.pointerId,{x:ev.clientX,y:ev.clientY,t:performance.now()});
   if(gest.k==='pinch'&&ptr.size>=2){const [a,b]=[...ptr.values()],d=D(a.x,a.y,b.x,b.y),mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
     cam.x-=(mx-gest.mx)/cam.z;cam.y-=(my-gest.my)/cam.z;
     const before=toIso(mx,my);cam.z=gest.z*d/gest.d;clampCam();const after=toIso(mx,my);cam.x+=before[0]-after[0];cam.y+=before[1]-after[1];
@@ -171,7 +176,10 @@ function endPtr(ev){
   }
   sbox=null;gest=null;
 }
-cv.addEventListener('pointerup',endPtr);cv.addEventListener('pointercancel',endPtr);
+cv.addEventListener('pointerup',endPtr);cv.addEventListener('pointercancel',endPtr);cv.addEventListener('lostpointercapture',endPtr);
+// belt and braces: when the last finger leaves the screen, nothing can still be held down
+let fingers=0;cv.addEventListener('touchstart',e=>{fingers=e.touches.length},{passive:true});
+cv.addEventListener('touchend',e=>{fingers=e.touches.length;if(!fingers)setTimeout(()=>{if(!fingers&&ptr.size){ptr.clear();if(gest&&gest.k!=='place')gest=null}},60)},{passive:true});cv.addEventListener('touchcancel',()=>{ptr.clear();gest=null;sbox=null},{passive:true});
 cv.addEventListener('wheel',ev=>{ev.preventDefault();const before=toIso(ev.clientX,ev.clientY);cam.z*=Math.exp(-ev.deltaY*.0015);clampCam();const after=toIso(ev.clientX,ev.clientY);cam.x+=before[0]-after[0];cam.y+=before[1]-after[1];clampCam()},{passive:false});
 cv.addEventListener('contextmenu',e=>e.preventDefault());
 function mmMove(ev){const r=mm.getBoundingClientRect();cam.x=(ev.clientX-r.left-75)/MS;cam.y=(ev.clientY-r.top-4)/MS;clampCam()}
