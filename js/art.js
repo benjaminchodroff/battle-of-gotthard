@@ -281,17 +281,16 @@ function wireInstall(){
   };
 }
 window.addEventListener('appinstalled',()=>{window.__bip=null;const b=$('inst');if(b)b.remove();msg&&msg('Installed! Open it from your Home Screen.')});
-function intro(resume){
-  if(resume){
-    overlay(`<h1>Battle of Gotthard</h1><p>Your battle is saved where you left it: ${AGES[G.age&&G.age[ME]||0]} Age, ${cap(G.diff||'easy')}, ${Math.floor(G.t/60)} min in.</p>
-    <div style="display:grid;gap:8px;margin-top:16px"><button class="big" id="go">Resume battle</button><button class="big alt" id="menu">Main menu</button></div>`,true);
-    $('go').onclick=()=>{startAudio();hideOv();running=true;ui(true);drawMini()};
-    $('menu').onclick=()=>intro(false);return;
-  }
+function hasGame(){return G&&!G.over&&G.t>3&&!NET.role&&Object.keys(G.humans||{}).length<=1&&G.ents&&G.ents.some(e=>e.o===ME&&e.k==='tc')}
+function intro(){
+  const g=hasGame();
   overlay(`<h1>Battle of Gotthard</h1><p>Build a village, raise an army, rise through the ages and outlast every rival tribe.</p>
   ${installHint()}
-  <div style="display:grid;gap:10px;margin-top:18px"><button class="big" id="solo">Single player</button>${mpSupported()?'<button class="big alt" id="mp">Multiplayer</button>':''}</div>`,true);
+  <div style="display:grid;gap:10px;margin-top:18px">
+  ${g?`<button class="big" id="resume">Resume battle<small style="display:block;font-size:12px;font-weight:600;opacity:.75">${AGES[G.age&&G.age[ME]||0]} Age · ${cap(G.diff||'easy')} · ${Math.floor(G.t/60)} min · saved</small></button>`:''}
+  <button class="big${g?' alt':''}" id="solo">${g?'New single player game':'Single player'}</button>${mpSupported()?'<button class="big alt" id="mp">Multiplayer</button>':''}</div>`,true);
   wireInstall();
+  $('resume')&&($('resume').onclick=()=>{startAudio();hideOv();running=true;ui(true);drawMini()});
   $('solo').onclick=()=>{startAudio();soloSetup()};
   $('mp')&&($('mp').onclick=()=>{startAudio();mpMenu()});
 }
@@ -352,19 +351,19 @@ function pauseMenu(){
   ${seg('gdiff',['easy','normal','hard'],'Difficulty')}
   <div style="display:grid;gap:8px;margin:16px 0">${tg('snd',OPT.sound!==false,'Sound effects')}${tg('mus',OPT.music!==false,'Menu music')}</div>
   ${ERRS.length?`<details><summary class="dd">Error report (${ERRS.length})</summary><pre class="dd" style="white-space:pre-wrap;font-size:11px">${ERRS.map(esc).join('\n')}</pre></details>`:''}
-  <div style="display:flex;gap:8px;justify-content:center"><button class="big" id="res">Resume</button><button class="big alt" id="quit">Quit to menu</button></div>`,true);
+  <div style="display:flex;gap:8px;justify-content:center"><button class="big" id="res">Resume</button><button class="big alt" id="quit">Save &amp; exit</button></div>`,true);
   document.querySelectorAll('.seg button[data-k="gdiff"]').forEach(b=>{b.setAttribute('aria-checked',String(b.dataset.v===(G.diff||'easy')));b.onclick=()=>{G.diff=b.dataset.v;OPT.diff=b.dataset.v;try{localStorage.setItem('bog-opt',JSON.stringify(OPT))}catch(e){}pauseMenu()}});
   $('snd').onclick=()=>{setSound(OPT.sound===false);pauseMenu()};
   $('mus').onclick=()=>{setMusic(OPT.music===false);pauseMenu()};
   $('res').onclick=()=>{hideOv();running=true};
-  $('quit').onclick=()=>{$('quit').textContent='Tap again to quit';$('quit').onclick=()=>intro(false)};
+  $('quit').onclick=()=>{saveGame();intro();msg('Battle saved. Tap Resume battle to carry on.')};
 }
 $('pause').onclick=pauseMenu;
 
 function start(d){
   fit();
   if(d&&d.G&&!d.G.over&&d.G.seed&&d.G.tribes){G=d.G;setTimeout(()=>{try{buildTreeGrid()}catch(e){}},0);G.age=G.age||{};G.rel=G.rel||{};G.sat=G.sat||{};G.tpt=G.tpt||{};G.pend=G.pend||[];G.pid=G.pid||1;setSize(G.N);POP=[0,360,240,180][G.foes];sel=d.sel||[];if(d.cam)cam=d.cam;buildTiles();gridDirty=true;rebuildGrid();bucketize();M=new Map(G.ents.map(e=>[e.id,e]));intro(true)}
-  else{newGame();M=new Map(G.ents.map(e=>[e.id,e]));splash()}
+  else{newGame();M=new Map(G.ents.map(e=>[e.id,e]));intro()}
   buildTerrain();ui(true);drawMini();requestAnimationFrame(loop);
 }
 window.claude?.hot?.snapshot?.(()=>({G,sel,cam}));

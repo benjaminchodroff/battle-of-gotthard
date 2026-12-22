@@ -175,5 +175,8 @@ function setSound(on){OPT.sound=on;saveOpt();if(AU.sfx)AU.sfx.gain.value=on?.9:0
 function setMusic(on){OPT.music=on;saveOpt();if(on){auInit();if(AU.want)musicStart()}else musicStop()}
 function saveOpt(){try{localStorage.setItem('bog-opt',JSON.stringify(OPT))}catch(e){}}
 // iOS only allows sound after a tap: start audio (and menu music) on the first touch anywhere
-addEventListener('pointerdown',()=>{if(auInit()&&AU.want)musicStart()},{capture:true});
+// iPhones only unlock sound on the END of a touch (touchend / pointerup), not when the finger first lands,
+// so listen to every kind of first interaction and start the menu music on whichever comes first
+const unlock=()=>{if(auInit()&&AU.want)musicStart();if(AU.ctx&&AU.ctx.state==='running'&&AU.mSrc)for(const ev of ['pointerdown','pointerup','touchend','click','keydown'])removeEventListener(ev,unlock,true)};
+for(const ev of ['pointerdown','pointerup','touchend','click','keydown'])addEventListener(ev,unlock,{capture:true});
 setInterval(()=>{try{battleTick()}catch(e){}},400);
