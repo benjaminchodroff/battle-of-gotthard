@@ -253,6 +253,7 @@ function freeSlot(){const used=new Set(NET.peers.filter(p=>!p.kicked).map(p=>p.t
 function hostRecv(peer,d){
   if(d.t==='hello'){peer.name=String(d.name||peer.name||'Player').slice(0,20);peer.connected=true;peer.gone=false;
     sysChat(peer.name+(peer.rejoin?' rejoined':' joined'));
+    if(peer.botTaken&&G){peer.botTaken=false;botTakeover(peer.tribe,false);sysChat(peer.name+' takes the '+TNAME[peer.tribe]+' tribe back from the computer.')}
     if(NET.phase==='game'||NET.phase==='paused'){peer.needFull=true;if(NET.phase==='game')pauseToLobby(peer.name+' rejoined. Tap Ready to continue.')}
     lobbyChanged();closePair();return}
   if(d.t==='chat'){addChat(peer.name,String(d.text||'').slice(0,200),peer.tribe);return}
@@ -264,7 +265,7 @@ function hostRecv(peer,d){
 }
 function lobbyState(){
   return{t:'lobby',phase:NET.phase,gid:NET.gid,settings:NET.settings,chat:NET.chat.slice(-40),reason:NET.reason||'',cd:NET.cd,
-    players:[{tribe:'p',name:NET.name,connected:true,ready:true,host:true},...NET.peers.filter(p=>!p.kicked).map(p=>({tribe:p.tribe,name:p.name||'New player',connected:!!p.connected,ready:!!p.ready,ever:!!p.everOn}))]};
+    players:[{tribe:'p',name:NET.name,connected:true,ready:true,host:true},...NET.peers.filter(p=>!p.kicked).map(p=>({tribe:p.tribe,name:p.name||'New player',connected:!!p.connected,ready:!!p.ready,ever:!!p.everOn,bot:!!p.botTaken}))],bots:G&&NET.phase!=='lobby'?G.tribes.filter(t=>!G.dead[t]&&!G.humans[t]&&!NET.peers.some(p=>p.tribe===t&&!p.kicked)).length:null};
 }
 function lobbyChanged(){if(NET.role!=='host')return;NET.lastAct=Date.now();sendInfo();const s=lobbyState();NET.peers.forEach(p=>{if(p.connected)rawSend(p,{...s,you:p.tribe})});if(!$('ov').hidden&&$('lobby'))renderLobby(s)}
 function sysChat(text){addChat('',text,null,true)}
@@ -318,7 +319,7 @@ function meta(){return{seed:G.seed,N:G.N,foes:G.foes,sea:G.sea,diff:G.diff,tribe
 function sendFrames(force){
   const cur=new Map();for(const e of G.ents)cur.set(e.id,JSON.stringify(ser(e)));
   const ch=[],rm=[];for(const [id,s] of cur)if(NET.last.get(id)!==s)ch.push(s);for(const id of NET.last.keys())if(!cur.has(id))rm.push(id);
-  const base={T:Math.round(G.t*100)/100,res:G.res,war:G.war,dead:G.dead,humans:G.humans,over:G.over||null,age:G.age,rel:G.rel,pend:G.pend,sat:G.sat,tpt:G.tpt,relics:G.relics,magic:G.magic,ev:NET.ev};
+  const base={T:Math.round(G.t*100)/100,res:G.res,war:G.war,dead:G.dead,humans:G.humans,over:G.over||null,age:G.age,rel:G.rel,pend:G.pend,sat:G.sat,tpt:G.tpt,tribes:G.tribes,bases:G.bases,relics:G.relics,magic:G.magic,ev:NET.ev};
   const full='{"t":"full","m":'+JSON.stringify(meta())+',"s":'+JSON.stringify({...base,ev:[]})+',"e":['+[...cur.values()].join(',')+']}';
   const delta='{"t":"s","s":'+JSON.stringify(base)+',"e":['+ch.join(',')+'],"rm":'+JSON.stringify(rm)+'}';
   for(const p of NET.peers){if(!p.connected)continue;if(p.needFull){p.needFull=false;rawSendStr(p,full)}else if(!force)rawSendStr(p,delta)}
@@ -373,7 +374,7 @@ function loadFull(d){
   ui(true);drawMini();
 }
 function applySnap(s,list,rm){
-  G.t=Math.max(G.t,s.T);G.res=s.res;G.war=s.war;G.dead=s.dead;G.humans=s.humans;if(s.age)G.age=s.age;if(s.rel)G.rel=s.rel;if(s.pend)G.pend=s.pend;if(s.sat)G.sat=s.sat;if(s.tpt)G.tpt=s.tpt;if(s.relics)G.relics=s.relics;if(s.magic)G.magic=s.magic;
+  G.t=Math.max(G.t,s.T);G.res=s.res;G.war=s.war;G.dead=s.dead;G.humans=s.humans;if(s.age)G.age=s.age;if(s.rel)G.rel=s.rel;if(s.pend)G.pend=s.pend;if(s.sat)G.sat=s.sat;if(s.tpt)G.tpt=s.tpt;if(s.relics)G.relics=s.relics;if(s.tribes)G.tribes=s.tribes;if(s.bases)G.bases=s.bases;if(s.magic)G.magic=s.magic;
   for(const raw of list){const o=typeof raw==='string'?JSON.parse(raw):raw;let e=M.get(o.id);
     if(!e){e={id:o.id,k:o.k,o:o.o,x:o.x,y:o.y,cmd:null,cd:0};G.ents.push(e);M.set(e.id,e);if(isB(e))gridDirty=true}
     e.o=o.o;e.nx=o.x;e.ny=o.y;e.hp=o.hp;e.mhp=o.mh||0;if(o.a!=null)e.amt=o.a;if(o.v!=null)e.v=o.v;
@@ -514,18 +515,19 @@ function renderLobby(s){
   if(!$('lobby'))return;const host=NET.role==='host',paused=s.phase==='paused';
   $('lt').textContent=paused?'Game paused':'Waiting room';
   $('lr').textContent=paused?(s.reason||'')+' Everyone taps Ready, then the host resumes.':host?(NET.online?'Share the room code. Up to 3 friends can join from anywhere.':'Add up to 3 players. Each one scans your code, then you scan theirs.'):'Waiting for the host to start the game.';
-  $('lp').innerHTML=(s.players||[]).map(p=>{const me=p.tribe===ME;const st=p.host?'Host':!p.connected?(p.ever?'Disconnected':'Pairing…'):(p.ready?'Ready':'Not ready');
+  $('lp').innerHTML=(s.players||[]).map(p=>{const me=p.tribe===ME;const st=p.host?'Host':p.bot?'Computer is playing for them':!p.connected?(p.ever?'Disconnected':'Pairing…'):(p.ready?'Ready':'Not ready');
     const peer=host&&NET.peers.find(q=>q.tribe===p.tribe&&!q.kicked);
     return `<div class="trow"><i style="background:${TEAM[p.tribe][0]}"></i><div><b>${esc(p.name)}${me?' (you)':''}</b><small>${TNAME[p.tribe]} · ${st}</small></div>
-    ${peer&&!p.connected&&p.ever?`<button class="sm" data-rc="${p.tribe}">Reconnect</button>`:''}${peer?`<button class="sm warn" data-kk="${p.tribe}">Remove</button>`:''}</div>`}).join('');
+    ${peer&&!p.connected&&p.ever&&paused&&!p.bot?`<button class="sm" data-bt="${p.tribe}">Computer takes over</button>`:''}${peer&&!p.connected&&p.ever&&!NET.online?`<button class="sm" data-rc="${p.tribe}">Reconnect</button>`:''}${peer?`<button class="sm warn" data-kk="${p.tribe}">Remove</button>`:''}</div>`}).join('');
   const st=s.settings||NET.settings,canAdd=host&&!paused&&NET.peers.filter(p=>!p.kicked).length<3;
   const onl=NET.online&&host&&!paused;
-  $('ls').innerHTML=onl?seg2('pub',['public','private'],'Listing',st.pub||'public')+seg2('wanted',[2,3,4],'Players wanted',st.wanted||2)+seg2('ai',[0,1,2,3].filter(n=>n<=4-(st.wanted||2)),'Computer tribes',st.ai)+seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+seg2('size',['small','medium','large'],'Map size',st.size):host&&paused?seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+'<p class="dd">'+cap(st.size)+' map</p>':host&&!paused?seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+seg2('size',['small','medium','large'],'Map size',st.size)+seg2('ai',[0,1,2,3].filter(n=>n<=3-NET.peers.filter(p=>!p.kicked).length),'Computer tribes',st.ai)
-    :`<p class="dd">${st.wanted?st.wanted+' players · ':''}${cap(st.diff)} · ${cap(st.size)} map · ${st.ai} computer tribe${st.ai===1?'':'s'}</p>`;
+  $('ls').innerHTML=onl?seg2('pub',['public','private'],'Listing',st.pub||'public')+seg2('wanted',[2,3,4],'Players wanted',st.wanted||2)+seg2('ai',[0,1,2,3].filter(n=>n<=4-(st.wanted||2)),'Computer tribes',st.ai)+seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+seg2('size',['small','medium','large'],'Map size',st.size):host&&paused?seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+'<p class="dd">'+cap(st.size)+' map'+(s.bots!=null?' · '+s.bots+' computer tribe'+(s.bots===1?'':'s'):'')+'</p>':host&&!paused?seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+seg2('size',['small','medium','large'],'Map size',st.size)+seg2('ai',[0,1,2,3].filter(n=>n<=3-NET.peers.filter(p=>!p.kicked).length),'Computer tribes',st.ai)
+    :`<p class="dd">${st.wanted?st.wanted+' players · ':''}${cap(st.diff)} · ${cap(st.size)} map · ${s.bots!=null?s.bots:st.ai} computer tribe${(s.bots!=null?s.bots:st.ai)===1?'':'s'}</p>`;
   const me=(s.players||[]).find(p=>p.tribe===ME);
   let acts='';
   if(host){if(canAdd)acts+=`<button class="big alt" id="add">${NET.online?'Pair a nearby phone instead':'Add a player'}</button>`;
-    if(paused)acts+=`<button class="big" id="go2" ${NET.peers.every(p=>p.kicked||(p.connected&&p.ready))?'':'disabled'}>Resume game</button>`;
+    if(paused&&G&&G.tribes.filter(t=>!G.dead[t]).length<4)acts+=`<button class="big alt" id="addbot">Add a computer tribe</button>`;
+    if(paused)acts+=`<button class="big" id="go2" ${NET.peers.every(p=>p.kicked||p.botTaken||(p.connected&&p.ready))?'':'disabled'}>Resume game</button>`;
     else{const live=NET.peers.filter(p=>!p.kicked&&p.connected),ok=live.length&&live.every(p=>p.ready);acts+=`<button class="big" id="go2" ${ok?'':'disabled'}>${live.length&&!ok?'Waiting for everyone to be ready':'Start game'}</button>`}}
   else acts+=`<button class="big" id="rdy">${me&&me.ready?'Ready ✓':"I'm ready"}</button>`;
   acts+='<button class="big alt" id="lv">Leave</button>';
@@ -534,6 +536,8 @@ function renderLobby(s){
   document.querySelectorAll('[data-kk]').forEach(b=>b.onclick=()=>{if(b.dataset.sure){const p=NET.peers.find(q=>q.tribe===b.dataset.kk);if(p)kick(p)}else{b.dataset.sure=1;b.textContent='Tap to confirm'}});
   document.querySelectorAll('[data-rc]').forEach(b=>b.onclick=()=>{const p=NET.peers.find(q=>q.tribe===b.dataset.rc);if(p){p.rejoin=true;openPair(p)}});
   $('add')&&($('add').onclick=()=>{const t=freeSlot();if(!t)return;const p={tribe:t,name:'',connected:false};NET.peers.push(p);openPair(p)});
+  $('addbot')&&($('addbot').onclick=()=>{const t=addBotTribe();if(t){sysChat('The host added a computer tribe: the '+TNAME[t]+', starting in the '+AGES[G.age[t]]+' Age.');NET.needFullAll=true;NET.peers.forEach(p=>p.needFull=true)}else msg('There is no room for another tribe');lobbyChanged()});
+  document.querySelectorAll('[data-bt]').forEach(b=>b.onclick=()=>{const p=NET.peers.find(q=>q.tribe===b.dataset.bt&&!q.kicked);if(!p)return;p.botTaken=true;botTakeover(p.tribe,true);sysChat('The computer now plays the '+TNAME[p.tribe]+' tribe for '+p.name+'. They get it back if they rejoin.');lobbyChanged()});
   $('go2')&&($('go2').onclick=()=>{if(paused)hostResume();else hostBegin()});
   $('rdy')&&($('rdy').onclick=()=>{const on=!(me&&me.ready);NET.sendHost({t:'ready',on})});
   $('lv').onclick=()=>{if($('lv').dataset.sure)leaveMp();else{$('lv').dataset.sure=1;$('lv').textContent='Tap again to leave'}};
