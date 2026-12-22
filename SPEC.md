@@ -1,0 +1,296 @@
+# Battle of Gotthard: Game Specification
+
+This document describes how the game works. It covers design, rules, numbers, multiplayer and the hidden secrets. Where it gives a number, that number is the value in the code at the time of writing (December 2026).
+
+**Spoiler warning:** the "Secrets" section gives away the Easter egg and the hidden relics.
+
+---
+
+## 1. Overview
+
+Battle of Gotthard is a real-time strategy game for phones, with an isometric view, built for portrait play on an iPhone. Each player leads a tribe. The tribe gathers food, wood and gold, builds a village and moves through eleven ages, from Stone to Interstellar. It wins by defeating up to three rival tribes, through war, diplomacy or conversion.
+
+- **Platform:** a Progressive Web App (PWA) hosted on GitHub Pages, written in vanilla JavaScript and drawn on a canvas. It has no build step. Once installed it works offline.
+- **Live:** https://benjaminchodroff.github.io/battle-of-gotthard/
+- **Orientation:** portrait only. In landscape a "rotate your phone" cover appears.
+- **Install:**
+  - On Android, the game shows its own install button, using the browser's install prompt.
+  - On iOS, it detects Safari and shows illustrated steps for Share → Add to Home Screen.
+  - The Home Screen name is "Battle of Gotthard".
+
+## 2. Game flow
+
+1. **Home screen.** It shows only **Single player** and **Multiplayer**, plus **Resume battle** when an autosave exists. No resources are shown here, and the theme music starts on the first touch.
+2. **Single player setup:** map size, difficulty and number of rival tribes (1–3).
+3. **Play.** The top bar shows food, wood, gold and population, plus the Tribes button and the gear button. Below it are the map, a minimap and the command panel.
+4. **Gear menu.** It pauses the game and offers:
+   - change difficulty mid-game;
+   - mute;
+   - Save & exit;
+   - report an error.
+
+   In multiplayer, the gear sends everyone back to the waiting room chat.
+5. **End.** The game ends in victory or defeat. A player can also choose **Play on**: a defeated rival returns with a new tribe, but it always starts at least one age behind the player.
+
+### Saving
+- Autosave is stored in `localStorage` under `bog-save-v1`, together with the camera, the selection and the fog of war.
+- "Save & exit" saves and returns to the home screen, where **Resume battle** continues the game.
+- The game pauses itself and mutes the music when the app loses focus (backgrounded, tab switched, or the phone locked).
+
+## 3. Map
+
+- **Sizes** (in tiles of 10 px): Small 128, Medium 160, Large 192. The old "large" is now the smallest.
+- **Terrain:** grass, forests, rivers with fords, and an inland sea on Medium and Large maps. It also includes shoals, which are endless fishing spots.
+- **Starting resources per tribe:** berry bushes, gold mines, nearby forests, 3 villagers, 1 soldier and a Town Center.
+- **Living world:**
+  - Trees spread into nearby open ground every few seconds, up to about 108% of the starting tree count, so a forest that isn't fully cut grows back.
+  - New berry patches and gold mines appear at random spots every 50–120 seconds.
+  - Forests slow walking units to 55% speed, and pathfinding avoids them where it can.
+- **Fog of war:**
+  - Unexplored ground is black.
+  - Explored ground that no unit or building currently watches is greyed out.
+  - Enemy units show only inside current sight.
+
+### Sight ranges
+| Seer | Sight (px) |
+|---|---|
+| Villager, other units | 65 |
+| Soldier | 80 |
+| Ship | 100 |
+| Town Center | 130 |
+| Aircraft | 150 |
+| Watchtower | 230 (400 with radar from the Flight Age) |
+| Satellite | the whole map, all the time |
+
+## 4. Units
+
+Attack grows by ×1.12 for each age reached. That multiplier also scales the health of existing buildings at each advance.
+
+| Unit | HP | Attack | Range | Cost | Trained at | Notes |
+|---|---|---|---|---|---|---|
+| Villager | 25 | 3 | melee | 50 food | Town Center | Gathers, builds, repairs |
+| Soldier | 60 | 7 | melee | 60 food, 20 gold | Barracks | |
+| Priest | 25 | – | 45 | 90 gold | Temple | Converts enemy units |
+| Fishing boat | 60 | – | – | 60 wood | Dock | Fishes shoals and unloads at docks |
+| Trade cog | 80 | – | – | 100 wood | Dock | Earns gold sailing between docks |
+| War galley | 120 | 6 | 55 | 120 wood, 40 gold | Dock | Strong against buildings (×1.6) |
+| Passenger plane | 120 | – | – | 150 wood, 60 gold | Airport (Flight) | Carries 8 villagers and drops them by parachute |
+| Bomber | 160 | 55 (area) | – | 220 wood, 150 gold | Airport (Flight) | Bombs visible targets automatically |
+| Fighter jet | 180 | 12 | 50 | 200 wood, 250 gold | Airport (Space) | Shoots aircraft; one strong bomb per sortie |
+| Satellite | – | beam | map | 500 food, 800 gold | Airport (Interstellar) | One per tribe; the beam recharges every 90 s |
+
+### Healing
+Villagers, soldiers and priests heal over time. After 6 seconds without taking damage, a unit recovers to full health in about a minute.
+
+### Selection and commands
+- Tap a unit to select it, or drag a box around several.
+- Panel buttons:
+  - **Army** selects soldiers only.
+  - **Priests** selects all priests.
+  - **Idle** selects every idle villager.
+  - **Clear** deselects.
+  - **Delete** destroys the selection after a confirmation.
+- A villager given a build order counts as busy and is deselected.
+- New units appear in front of the building that trained them, so they stay easy to see.
+
+## 5. Buildings
+
+| Building | HP | Cost | Purpose |
+|---|---|---|---|
+| Town Center | 600 | – | Trains villagers; drop-off point |
+| Farm | 100 | 60 wood | Endless food; units can walk over it |
+| Storehouse | 200 | 80 wood | Drop-off point |
+| Barracks | 300 | 120 wood | Soldiers |
+| Temple | 250 | 150 wood | Priests (see temple magic in Secrets) |
+| Dock | 250 | 100 wood | Ships; must be on the coast |
+| Watchtower | 350 | 100 wood, 25 gold | Shoots arrows (range 85); becomes anti-air radar from the Flight Age |
+| Fence | 160 | 5 wood per tile | Blocks everyone, including your own units; tap a fence to open it as a gate |
+| School | 300 | 160 wood | Researches the next age |
+| Airport | 500 | 250 wood, 100 gold | Flight Age; aircraft and the satellite |
+| Teleporter | 300 | 150 wood, 150 gold | Interstellar; units step between pads |
+
+### Placement
+- Choosing a building shows its outline straight away at a suggested spot in front of the village.
+- Drag the outline to move it, then tap **Build here**.
+- Fences can run all the way to the edge of the map.
+- No building can cover a relic.
+
+### Construction
+- Buildings show scaffolding until they are finished. The airport shows it too.
+- Selecting a watchtower, soldier, galley, bomber or jet shows its range ring:
+  - gold ring: attack range;
+  - dashed blue ring: sight;
+  - dotted orange ring: how far bombers and jets go hunting on their own.
+
+## 6. Ages
+
+The eleven ages are: Stone, Copper, Bronze, Iron, Writing, Enlightenment, Industrial, Steam, Flight, Space, Interstellar.
+
+- **How to advance:** research at the **School**. The cost of age *a* is about 250 × 1.35^(a−1) food and 120 × 1.35^(a−1) gold, and research takes 20 + 6a seconds.
+- **What changes:**
+  - Each age gives every building its own look.
+  - Boats and aircraft also have a unique design in every age, from reed boats and prop airliners up to spaceplanes and hex gunships.
+- **Unlocks:**
+  - **Flight (8):**
+    - airport, passenger planes and bombers;
+    - towers can hit aircraft and gain radar sight.
+  - **Space (9):**
+    - fighter jets, each carrying one strong bomb per sortie;
+    - all planes fly 40% faster.
+  - **Interstellar (10):**
+    - the satellite: a light beam that destroys any target, recharging every 90 s, and shows the whole map;
+    - teleporter pads and a Teleport button with a 60 s recharge.
+
+### Air rules
+- Only jets can hit aircraft, plus watchtowers from the Flight Age on.
+- Aircraft attack only enemies their tribe can currently see.
+- Villagers sent far across the map can automatically use a passenger plane or a teleporter if one is faster.
+
+## 7. Economy
+
+- **Resources:** food (from berries, farms and fish), wood (trees) and gold (mines and trade).
+- **Fishing boats:**
+  - They pick shoals on their own. At most 2 boats share one shoal, so later boats look for spots further away.
+  - They unload at the best nearby dock, weighing distance against crowding.
+- **Population cap:** 360 with one rival, 240 with two, 180 with three.
+
+## 8. Diplomacy
+
+- Every pair of tribes is at peace or at war. The **Tribes** screen shows each rival with buttons to declare war or ask for peace.
+- **Tribute and gifts:** always 50 gold.
+  - **Demand 50:** ask a rival for tribute.
+  - **Gift 50:** send gold to a rival.
+  - Gifts sent during a war add up. The rival may accept a gift and keep fighting until the total is enough, then peace follows.
+- **Covert conversion:** on Normal and Hard, computer priests may try to convert your units even in peacetime. If caught, they cause trouble.
+
+## 9. Conversion
+
+- A priest chants at an enemy unit. When the chanting adds up to 4 seconds, the unit joins the priest's tribe.
+- Several priests chanting at the same target add to one shared total, so conversion is faster.
+- After a conversion, the priest rests for 9 seconds.
+- Temple magic doubles conversion speed (see Secrets).
+
+## 10. Computer tribes
+
+| | Easy | Normal | Hard |
+|---|---|---|---|
+| Highest age reached | Enlightenment (6) | Flight (8) | Interstellar (10) |
+| Time between ages | 420 s | 300 s | 210 s |
+| First attack after | ~720 s | ~540 s | ~420 s |
+| Priests | 1 | 2 | 3 |
+| Covert conversions | no | yes | yes |
+
+Computer tribes:
+- build farms, towers, docks, fleets and aircraft;
+- launch attack waves;
+- respond to tribute and gifts;
+- hunt for their own relic with a spare priest, and build a temple next to it.
+
+## 11. Multiplayer
+
+There are two transports. Both are host-authoritative:
+- the host's phone runs the simulation and sends state frames;
+- guests interpolate those frames and send their orders to the host.
+
+### 11.1 Online (through the relay)
+- **Relay:** a Cloudflare Worker named `battle-of-gotthard` with Durable Objects.
+  - **Room:** one per game. Holds the host and guest sockets, rejoin by device, and the host-away timer.
+  - **Lobby:** a single object. Holds the public game list, lobby chat and room names.
+- **Client setting:** `js/config.js` holds `RELAY_URL`. Online play appears once it is set. A `?relay=` URL parameter overrides it for testing.
+
+#### Multiplayer screen
+- Your name.
+- **Host a game**, **Quick join**, and **Join with code** (4-letter room code).
+- A live list of games: **Your games**, which you can rejoin, then **Open games**.
+- Lobby chat: 140 characters, one message every 3 seconds, a bad-word filter, and the last 50 messages kept.
+- **Nearby, no internet**: QR pairing.
+
+#### Game names
+Names are random ancient kingdom names, such as Mycenae, Lagash, Punt or Champa, never typed by players. They are unique, and the host can tap **Reroll**.
+
+#### Listing
+Each listing shows:
+- name and host;
+- players joined of wanted, and computer tribes;
+- map size and difficulty;
+- Waiting, or Playing with minutes played and the leading age;
+- region;
+- a lock icon if locked.
+
+The format leaves room for extra fields later.
+
+#### Host settings
+- Public or Private. Private games are joinable only by code or link.
+- Players wanted: 2–4.
+- Computer tribes: 0 up to 4 minus players wanted, so the total is at most 4 tribes.
+- Map size and difficulty.
+- Lock or unlock.
+- Share invite, copy link, and a QR code.
+
+#### Ready check
+Every connected guest taps **Ready** before the host can start. The host may start before every seat is filled; empty seats are dropped.
+
+#### Joining rules
+- New players can join only in the waiting room.
+- After the game starts, only rejoin is possible: the same device reconnects to its own tribe.
+
+#### Host leaves
+- Guests move to a chat room with a 10-minute countdown.
+- If the host returns, play resumes.
+- If not, the game ends for everyone and the name is freed.
+- When the host chooses to leave, the game closes at once.
+
+#### Protections
+- Rate limits.
+- One listed game per device.
+- Idle waiting rooms close after 30 minutes.
+- Stale listings drop after 2.5 minutes without a heartbeat, or 11 minutes when the host is away.
+- An origin allow-list.
+
+### 11.2 Nearby (no internet)
+WebRTC DataChannels, paired by scanning QR codes in both directions. This works on the same Wi-Fi or a hotspot, but iOS network restrictions can block it. The online relay is the reliable option.
+
+## 12. Audio
+- **Theme:** a modern synthwave track (112 BPM, A minor, 16 bars). It is pre-rendered in the browser with an OfflineAudioContext and cached in Cache Storage, so it never stutters.
+- **Sound effects:** arrows, clashes, chanting, building and crashes. Battle sounds are positional.
+
+## 13. Secrets
+
+### 13.1 Easter egg: "2001"
+Tap your own **Town Center 5 times quickly** (each tap within 0.9 s of the last). A code prompt appears; enter **2001**. Your tribe jumps straight to the **Space Age**, and the other tribes are told that you leapt ahead.
+
+### 13.2 Hidden relics and temple magic
+- **Where:** every tribe has an ancient relic hidden 185–265 px from its Town Center, on open ground.
+- **Who can see it:** no one, at first. Villagers and soldiers walk past it without noticing.
+- **The hint:** when a tribe trains its first priest, it is told that legends speak of a relic near its village.
+- **Finding it:** a **priest** that comes within 45 px finds the relic for its tribe. Any tribe's priest can find any relic. A golden pillar of light marks the moment, and from then on the relic shows to that tribe as a floating crystal on a stone plinth.
+- **Awakening:** build a finished **temple** within 110 px of a relic your tribe has found. Temple magic then awakens **for every temple and priest of that tribe**:
+  - priests convert **twice as fast**;
+  - priests gain **defensive lightning**. When an enemy unit, ship, tower or aircraft damages a priest, lightning instantly kills the attacker, at any range up to 260 px.
+    - Each priest's lightning reloads every **30 seconds**. A selected priest's panel shows "lightning ready" or the seconds left.
+    - It **cannot be used offensively**: it only answers an attack.
+- **Losing it:** the magic lasts as long as that temple stands. If the temple is destroyed, the magic fades until another temple is built beside a found relic.
+- **Rivals:** other tribes are warned when someone awakens temple magic. Computer tribes look for their own relic and build a temple next to it.
+
+## 14. Technical notes
+
+| File | Contents |
+|---|---|
+| `index.html` | page, styles, install handling |
+| `js/core.js` | constants, map generation, simulation, AI |
+| `js/ui.js` | touch input (pinch zoom, pan, box select) and the command panel |
+| `js/art.js` | terrain, menus, saves, the main loop |
+| `js/sprites.js` | buildings and ships for every age |
+| `js/air.js` | aircraft, satellite, teleporters |
+| `js/fog.js` | fog of war |
+| `js/relic.js` | relics and temple magic |
+| `js/audio.js` | music and sound effects |
+| `js/net.js` | multiplayer (relay and WebRTC) |
+| `js/config.js` | relay address |
+| `relay/` | Cloudflare Worker (`relay/src/index.js`) |
+| `wrangler.jsonc` (root and `relay/`) | deploy config with Durable Object migrations v1 (Room) and v2 (Lobby) |
+
+- **Projection:** `iso(x,y) = [(x−y)·1.6, (x+y)·0.8]`.
+- **Pathfinding:** A* on the tile grid, with forests counted as more costly.
+- **Offline:** a service worker caches the game shell (network first). CI stamps a build id on every deploy.
+- **Local storage keys:** `bog-save-v1`, `bog-opt`, `bog-name`, `bog-device`, `bog-relay` and `bog-mygames`.
