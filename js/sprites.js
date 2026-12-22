@@ -91,6 +91,7 @@ function extrasBy(x,y,h,hg,top,st,tc,b,c){
 
 /* ---------- buildings ---------- */
 function drawB(b){
+  if(AIRB[b.k])return AIRB[b.k](b);
   const tc=TEAM[b.o],x=b.x,y=b.y,h=half(b)-1.5,prog=b.done?1:b.bp/ST[b.k].bt,ag=ageOf(b.o),st=AST[Math.min(10,ag)];
   const [sx,sy]=iso(x,y);
   if(b.k!=='fence')poly(corners(x+3,y+5,h+1),'rgba(0,0,0,.2)');
