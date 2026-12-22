@@ -152,7 +152,7 @@ function draw(dt){
   if(terr)ctx.drawImage(terr,-(MW*K+60),-60,terr.width/TSC,terr.height/TSC);
   const vx0=cam.x-cw/2/z-60,vx1=cam.x+cw/2/z+60,vy0=cam.y-ch/2/z-30,vy1=cam.y+ch/2/z+90;
   const vis=[];
-  for(const e of G.ents){if(e.away)continue;const [sx,sy]=iso(e.x,e.y);if(sx<vx0||sx>vx1||sy<vy0||sy>vy1)continue;vis.push(e)}
+  for(const e of G.ents){if(e.away||!shown(e))continue;const [sx,sy]=iso(e.x,e.y);if(sx<vx0||sx>vx1||sy<vy0||sy>vy1)continue;vis.push(e)}
   for(const m of mouths){const [sx,sy]=iso(m.x,m.y);if(sx<vx0||sx>vx1||sy<vy0||sy>vy1)continue;const b=Math.sin(G.t*2)*1;ell(sx,sy+1,5,2,'rgba(0,0,0,.3)');ctx.fillStyle='#c0392b';ctx.beginPath();ctx.moveTo(sx-3,sy+b);ctx.lineTo(sx+3,sy+b);ctx.lineTo(sx+2,sy-6+b);ctx.lineTo(sx-2,sy-6+b);ctx.fill();line(sx,sy-6+b,sx,sy-16+b,'#3a2410',1);poly([[sx,sy-16+b],[sx+8,sy-13+b],[sx,sy-10+b]],'#e8b53a')}
   for(const e of vis)if(e.k==='farm')drawFarm(e);
   const ss=new Set(sel);
@@ -171,6 +171,9 @@ function draw(dt){
   for(const e of vis){if(e.k==='farm')continue;if(isR(e))drawRes(e);else if(isB(e))drawB(e);else if(isShip(e))drawShip(e);else if(!isAir(e))drawU(e)}
   for(const e of vis)if(!isR(e)&&!isAir(e))hpBar(e);
   for(const e of vis)if(isAir(e))drawAir(e);
+  drawFog(ctx);
+  for(const e of vis)if(e.k==='tower'&&e.o===ME&&ss.has(e.id)&&e.done){const [sx,sy]=iso(e.x,e.y),rr=(r,c,dash)=>{ctx.strokeStyle=c;ctx.lineWidth=1.4;ctx.setLineDash(dash);ctx.beginPath();ctx.ellipse(sx,sy,r*K*1.414,r*K*.707,0,0,7);ctx.stroke();ctx.setLineDash([])};
+    rr(ST.tower.rng,'rgba(255,200,80,.9)',[]);ctx.fillStyle='rgba(255,200,80,.08)';ctx.beginPath();ctx.ellipse(sx,sy,ST.tower.rng*K*1.414,ST.tower.rng*K*.707,0,0,7);ctx.fill();rr(sightOf(e),'rgba(120,200,255,.7)',[6,5])}
   arrows=arrows.filter(a=>(a.l-=dt)>0);
   for(const a of arrows){if(a.fire&&!(a.ag>=5)){const p=1-a.l/a.L,[x0,y0]=iso(a.x,a.y),[x1,y1]=iso(a.tx,a.ty),ax=x0+(x1-x0)*p,ay=y0-14+(y1-8-y0+14)*p-Math.sin(p*Math.PI)*16;circ(ax,ay,2.4,'rgba(255,120,30,.55)');circ(ax,ay,1.2,'#ffe08a');continue}
     if(a.ag>=9){const [x0,y0]=iso(a.x,a.y),[x1,y1]=iso(a.tx,a.ty),lift=a.hi?66:a.sh?14:12;ctx.globalAlpha=Math.min(1,a.l*4);line(x0,y0-lift,x1,y1-8,a.c||'#7fd3ff',1.6);ctx.globalAlpha=Math.min(1,a.l*2)*.4;line(x0,y0-lift,x1,y1-8,'#fff',3);ctx.globalAlpha=1;continue}
@@ -196,8 +199,9 @@ function drawMini(){
   mctx.setTransform(1,0,0,1,0,0);mctx.clearRect(0,0,mm.width,mm.height);
   if(mini)mctx.drawImage(mini,0,0,mm.width,mm.height);
   const s=mm.width/150;mctx.setTransform(s*MS,0,0,s*MS,75*s,4*s);
+  drawFog(mctx);
   for(const e of G.ents){
-    if(e.k==='tree')continue;const [sx,sy]=iso(e.x,e.y);
+    if(e.k==='tree'||e.away||!shown(e))continue;const [sx,sy]=iso(e.x,e.y);
     mctx.fillStyle=MMC[e.o]||(e.k==='gold'?'#f2c641':e.k==='shoal'?'#9fe3ff':'#ff9a8a');
     const r=isB(e)?ST[e.k].n*14:isU(e)?12:8;mctx.fillRect(sx-r/2,sy-r/2,r,r);
   }
@@ -229,12 +233,13 @@ function onRotate(){
 }
 addEventListener('resize',onRotate);addEventListener('orientationchange',onRotate);window.visualViewport&&visualViewport.addEventListener('resize',onRotate);screen.orientation&&screen.orientation.addEventListener&&screen.orientation.addEventListener('change',onRotate);
 document.addEventListener('pointerdown',()=>{try{screen.orientation&&screen.orientation.lock&&screen.orientation.lock('portrait').catch(()=>{})}catch(e){}},{once:true});
-let menuDrawT=0;
+let menuDrawT=0,fogT=0;
 function loop(now){
   const dt=Math.min(.05,(now-last)/1000);last=now;
   // behind menus the map only needs ~8 frames a second: saves battery and keeps the music smooth
   if(G&&$('app').classList.contains('menu')&&!running){menuDrawT+=dt;if(menuDrawT<.12){requestAnimationFrame(loop);return}menuDrawT=0}
   if(G){
+    fogT+=dt;if(fogT>.35||fogFor!==G){fogT=0;try{visTick()}catch(e){logErr(e)}}
     if(running&&!G.over){try{if(NET.role==='client')clientStep(dt);else update(dt)}catch(e){logErr(e)}uiT+=dt;if(uiT>.25){uiT=0;try{ui();drawMini()}catch(e){logErr(e)}}}
     try{netTick(dt)}catch(e){console.error(e)}
     try{draw(running&&!G.over?dt:0)}catch(e){logErr(e)}
@@ -367,7 +372,7 @@ window.claude?.hot?.snapshot?.(()=>({G,sel,cam}));
 const SAVE_KEY='bog-save-v1';
 function saveGame(){
   if(!G||G.over||NET.role||!G.t||G.t<5)return;
-  try{localStorage.setItem(SAVE_KEY,JSON.stringify({G,sel,cam,v:1,at:Date.now()}))}catch(e){logErr&&logErr(e)}
+  try{fogSave();localStorage.setItem(SAVE_KEY,JSON.stringify({G,sel,cam,v:1,at:Date.now()}))}catch(e){logErr&&logErr(e)}
 }
 function clearSave(){try{localStorage.removeItem(SAVE_KEY)}catch(e){}}
 function loadSave(){try{const d=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');return d&&d.G&&!d.G.over?d:null}catch(e){return null}}
