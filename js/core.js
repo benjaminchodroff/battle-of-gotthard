@@ -179,6 +179,7 @@ function newGame(){
   for(let q=0;q<Math.round(N*N/2600);q++){const x=40+R()*(MW-80),y=40+R()*(MW-80);if(ids.some(t=>D(x,y,G.bases[t][0],G.bases[t][1])<230))continue;
     const k=R()<.55?'bush':'gold',n=k==='bush'?5:3,sp=k==='bush'?11:14;for(let i=0;i<n;i++)put(k,x+(i%3)*sp-sp,y+Math.floor(i/3)*sp)}
   G.treeCap=Math.round(G.ents.filter(e=>e.k==='tree').length*1.08);G.growT=0;G.spawnT=60+R()*60;
+  if(typeof placeRelics==='function'){placeRelics();const near=r=>e=>e.k==='tree'&&D(e.x,e.y,r.x,r.y)<14;for(const r of G.relics)G.ents=G.ents.filter(e=>!near(r)(e))}
   rebuildGrid();bucketize();buildTreeGrid();
   G.ents.filter(e=>e.k==='vil').forEach(v=>autoGather(v,'f'));
   sel=[];placing=null;ghost=null;fx=[];arrows=[];pings=[];
@@ -372,6 +373,7 @@ function validB(k,tx,ty){
   const n=ST[k].n;
   const mg=k==='fence'?0:1;if(tx<mg||ty<mg||tx+n>N-mg||ty+n>N-mg)return false;
   for(let j=0;j<n;j++)for(let i=0;i<n;i++)if(tile[(ty+j)*N+tx+i]>=2)return false;
+  if(G.relics)for(const r of G.relics){const x=r.x/TS,y=r.y/TS;if(x>tx-.6&&x<tx+n+.6&&y>ty-.6&&y<ty+n+.6)return false} // keep relics clear
   if(ST[k].coast){let w=0;for(let j=-1;j<=n;j++)for(let i=-1;i<=n;i++){if(i>=0&&i<n&&j>=0&&j<n)continue;const a=tx+i,b=ty+j;if(a>=0&&b>=0&&a<N&&b<N&&tile[b*N+a]===3)w++}if(w<2)return false}
   const x0=tx*TS-2,y0=ty*TS-2,x1=(tx+n)*TS+2,y1=(ty+n)*TS+2;
   for(const e of G.ents){
@@ -474,6 +476,7 @@ function update(dt){
   G.t+=dt;
   if(gridDirty)rebuildGrid();
   growLand(dt);
+  if(typeof relicTick==='function')relicTick(dt);
   bucketize();
   M=new Map(G.ents.map(e=>[e.id,e]));
   for(const e of G.ents.slice()){if(!alive(e))continue;if(isB(e))updB(e,dt);else if(isU(e))updU(e,dt)}
@@ -559,7 +562,7 @@ function updB(b,dt){
   }
   if(b.k==='tower'){
     const s=ST.tower;b.cd-=dt;
-    if(b.cd<=0){const t=nearest(b,e=>isU(e)&&canHit(b,e),s.rng);if(t){t.hp-=s.atk*mult(b.o);emitAr({x:b.x,y:b.y,tx:t.x,ty:t.y,l:.35,hi:1,ag:G.age[b.o]||0,c:TEAM[b.o][0]});b.cd=s.cd;sfx('arrow',t.x,t.y);if(isShip(t)&&t.k!=='gal'){}}}
+    if(b.cd<=0){const t=nearest(b,e=>isU(e)&&canHit(b,e),s.rng);if(t){t.hp-=s.atk*mult(b.o);t.hitBy=b.id;t.hitT=G.t;emitAr({x:b.x,y:b.y,tx:t.x,ty:t.y,l:.35,hi:1,ag:G.age[b.o]||0,c:TEAM[b.o][0]});b.cd=s.cd;sfx('arrow',t.x,t.y);if(isShip(t)&&t.k!=='gal'){}}}
   }
 }
 
@@ -594,7 +597,7 @@ function updU(u,dt){
   }
   if(ST[u.k].air){updAir(u,dt);return}
   const s=ST[u.k];u.mv=0;u.work=0;u.cd=Math.max(0,u.cd-dt);u.swing=Math.max(0,(u.swing||0)-dt);
-  if(u.k==='pri')u.faith=Math.max(0,u.faith-dt);
+  if(u.k==='pri'){u.faith=Math.max(0,u.faith-dt);if(u.hitBy&&typeof zapCheck==='function')zapCheck(u)}
   if(G.t-(u.skt||0)>1.2){
     if(u.cmd&&u.wasMv&&D(u.x,u.y,u.skx,u.sky)<3){u.path=null;u.pg=null;u.lt=0;u.stuck=(u.stuck||0)+1;
       const nv=!!s.ship;
@@ -634,7 +637,7 @@ function updU(u,dt){
       if(stepTo(u,T,s.r+s.rng+1,dt)){
         u.face=(T.x-T.y)<(u.x-u.y)?-1:1;
         if(u.cd<=0){
-          const dm=s.atk*mult(u.o);T.hp-=T.k==='fence'?dm*(u.k==='gal'?.5:.25):u.k==='gal'&&isB(T)?dm*1.6:dm;u.cd=s.cd;u.swing=.2;
+          const dm=s.atk*mult(u.o);T.hp-=T.k==='fence'?dm*(u.k==='gal'?.5:.25):u.k==='gal'&&isB(T)?dm*1.6:dm;T.hitBy=u.id;T.hitT=G.t;u.cd=s.cd;u.swing=.2;
           sfx(u.k==='gal'?'fire':'clash',T.x,T.y);
           if(u.k==='gal'){emitAr({x:u.x,y:u.y,tx:T.x,ty:T.y,l:.45,L:.45,fire:1,sh:1,ag:G.age[u.o]||0,c:TEAM[u.o][0]});if(isU(T)&&!isShip(T))flee(T,u)}
           if(isU(T)&&canHit(T,u)){
@@ -651,7 +654,7 @@ function updU(u,dt){
         if(u.conv===0)chant(u);
         u.conv+=dt;
         if(!T.cv||T.cv.o!==u.o||G.t-T.cv.t>.6)T.cv={o:u.o,p:0,t:G.t};
-        T.cv.p+=dt;T.cv.t=G.t;   // every priest chanting at the same target adds to one shared total
+        T.cv.p+=dt*(G.magic&&G.magic[u.o]?2:1);T.cv.t=G.t;   // every priest chanting at the same target adds to one shared total
         u.spot=(u.spot||0)-dt;if(u.spot<=0){u.spot=.5;spotted(u,T)}
         if(T.cv.p>=4){
           const was=T.o;T.o=u.o;T.cmd=null;T.carry=null;T.wanted=null;T.cv=null;if(T.k==='pri')T.conv=0;
