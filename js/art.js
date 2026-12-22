@@ -298,6 +298,8 @@ function wireInstall(){
 window.addEventListener('appinstalled',()=>{window.__bip=null;const b=$('inst');if(b)b.remove();msg&&msg('Installed! Open it from your Home Screen.')});
 function hasGame(){return G&&!G.over&&G.t>3&&!NET.role&&Object.keys(G.humans||{}).length<=1&&G.ents&&G.ents.some(e=>e.o===ME&&e.k==='tc')}
 function intro(){
+  // an invite link (…/#K7QF) goes straight to joining that room
+  if(!window._hashUsed&&/^#[A-Za-z0-9]{4,6}$/.test(location.hash)&&typeof relayBase==='function'&&relayBase()){window._hashUsed=1;mpMenu({code:location.hash.slice(1).toUpperCase()});return}
   const g=hasGame();
   overlay(`<h1>Battle of Gotthard</h1><p>Build a village, raise an army, rise through the ages and outlast every rival tribe.</p>
   ${installHint()}
