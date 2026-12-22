@@ -1,17 +1,34 @@
-// Battle of Gotthard relay.
-// The host phone still runs the whole game; this only passes messages between the phones in a room.
+// Battle of Gotthard online relay (Cloudflare Worker + Durable Objects).
+// The host phone still runs the whole game. The relay only:
+//   - passes text between the phones in a room (one Room object per game),
+//   - keeps the public game list and the lobby chat (one Lobby object for everyone),
+//   - hands out unique ancient-kingdom names for games.
 //
-// Wire format (text frames only):
-//   host  -> relay : "<guestId>|<payload>"   send to one guest ("*" = every guest)
-//                    "!kick|<guestId>"       disconnect a guest
-//   guest -> relay : "<payload>"             forwarded to the host as "<guestId>|<payload>"
-//   relay -> host  : "<guestId>|<payload>", or "#{json}" events: join, leave
-//   relay -> guest : "<payload>", or "#{json}" events: joined, nohost, hostgone, full, taken
-// Game payloads are JSON objects and always start with "{", so "#" and "!" never clash with them.
+// Room wire format (text frames only):
+//   host  -> room  : "<guestId>|<payload>"  to one guest ("*" = every guest)
+//                    "!kick|<guestId>"      disconnect a guest
+//                    "!info|<json>"         listing details (public, wanted, bots, size, diff, status, minutes, age, host, locked, extra)
+//                    "!reroll"              ask for a different kingdom name
+//   guest -> room  : "<payload>"            forwarded to the host as "<guestId>|<payload>"
+//   room  -> host  : "<guestId>|<payload>", or "#{json}" events: join, leave, name, region
+//   room  -> guest : "<payload>", or "#{json}" events: joined, nohost, hostgone, hostback, closed, full, locked, taken
+// Game payloads are JSON objects and start with "{", so "#" and "!" never clash with them.
 import { DurableObject } from "cloudflare:workers";
 
 const MAX_GUESTS = 3;
+const HOST_GRACE_MS = 10 * 60 * 1000; // guests wait this long for a host who dropped
 const CODE_RE = /^[A-Z0-9]{4,8}$/;
+const KINGDOMS = ["Akkad", "Sumer", "Elam", "Assyria", "Babylon", "Mitanni", "Hatti", "Urartu", "Lydia", "Phrygia", "Media", "Parthia",
+  "Kush", "Nubia", "Axum", "Saba", "Dilmun", "Magan", "Punt", "Carthage", "Numidia", "Troy", "Mycenae", "Minoa", "Sparta", "Athens",
+  "Macedon", "Epirus", "Etruria", "Dacia", "Thrace", "Colchis", "Bactria", "Sogdia", "Gandhara", "Magadha", "Kosala", "Shang", "Zhou",
+  "Qin", "Goguryeo", "Silla", "Baekje", "Funan", "Champa", "Olmec", "Maya", "Zapotec", "Moche", "Nabataea", "Palmyra", "Edom", "Moab",
+  "Ugarit", "Ebla", "Mari", "Kish", "Uruk", "Lagash", "Ur", "Nineveh", "Sheba", "Meroe", "Kerma", "Armenia", "Iberia", "Pontus", "Kanem"];
+const ROMAN = ["", " II", " III", " IV", " V", " VI", " VII", " VIII", " IX", " X"];
+const MIDDLE_EAST = new Set(["AE", "SA", "QA", "KW", "BH", "OM", "YE", "JO", "IL", "PS", "LB", "SY", "IQ", "IR", "TR", "EG", "CY"]);
+const CONTINENT = { AF: "Africa", AS: "Asia", EU: "Europe", NA: "North America", SA: "South America", OC: "Oceania", AN: "Antarctica" };
+const BAD = /(fuck|shit|cunt|bitch|nigg|fag|rape|porn|nazi|whore|slut|dick|pussy|cock|asshole|retard)/i;
+const regionOf = (cf) => (cf && MIDDLE_EAST.has(cf.country)) ? "Middle East" : (cf && CONTINENT[cf.continent]) || "";
+const clean = (s, n) => String(s || "").replace(/[^\x20-\x7E]/g, "").slice(0, n);
 
 export default {
   async fetch(req, env) {
@@ -19,102 +36,259 @@ export default {
     const origin = req.headers.get("Origin") || "";
     const allowed = (env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
     const cors = { "Access-Control-Allow-Origin": allowed.includes(origin) ? origin : allowed[0] || "*" };
+    if (url.pathname === "/" || url.pathname === "") return new Response("Battle of Gotthard relay is running.", { headers: { "content-type": "text/plain", ...cors } });
+    const ws = req.headers.get("Upgrade") === "websocket";
+    if (ws && allowed.length && origin && !allowed.includes(origin)) return new Response("Origin not allowed", { status: 403 });
+    if (url.pathname === "/lobby") {
+      if (!ws) return new Response("Expected a WebSocket", { status: 426, headers: cors });
+      return env.LOBBY.get(env.LOBBY.idFromName("lobby")).fetch(req);
+    }
     const m = url.pathname.match(/^\/room\/([A-Za-z0-9]+)$/);
-    if (!m) return new Response("Battle of Gotthard relay is running.", { headers: { "content-type": "text/plain", ...cors } });
-    if (req.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket", { status: 426, headers: cors });
-    if (allowed.length && origin && !allowed.includes(origin)) return new Response("Origin not allowed", { status: 403 });
+    if (!m) return new Response("Not found", { status: 404, headers: cors });
+    if (!ws) return new Response("Expected a WebSocket", { status: 426, headers: cors });
     const code = m[1].toUpperCase();
     if (!CODE_RE.test(code)) return new Response("Bad room code", { status: 400 });
-    const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
-    return stub.fetch(req);
+    return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(req);
   },
 };
 
+/* ================= one game room ================= */
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    // keep-alive pings are answered without waking the object
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
-  sockets(role) {
-    return this.ctx.getWebSockets(role);
+  sockets(tag) { return this.ctx.getWebSockets(tag); }
+  att(ws) { try { return ws.deserializeAttachment() || {}; } catch { return {}; } }
+  ev(ws, obj) { try { ws.send("#" + JSON.stringify(obj)); } catch {} }
+  refuse(server, client, ev, code) {
+    this.ctx.acceptWebSocket(server, ["refused"]);
+    this.ev(server, { ev });
+    server.close(code, ev);
+    return new Response(null, { status: 101, webSocket: client });
   }
-  att(ws) {
-    try { return ws.deserializeAttachment() || {}; } catch { return {}; }
-  }
-  ev(ws, obj) {
-    try { ws.send("#" + JSON.stringify(obj)); } catch {}
-  }
+  lobby() { return this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby")); }
+  async meta() { return (await this.ctx.storage.get("meta")) || {}; }
+
   async fetch(req) {
     const url = new URL(req.url);
     const role = url.searchParams.get("role") === "host" ? "host" : "guest";
-    const pair = new WebSocketPair();
-    const [client, server] = Object.values(pair);
+    const [client, server] = Object.values(new WebSocketPair());
     const hosts = this.sockets("host");
+    const meta = await this.meta();
+    const code = url.pathname.split("/").pop().toUpperCase();
 
     if (role === "host") {
-      const gid = (url.searchParams.get("gid") || "").slice(0, 16);
-      // the same host coming back (same game id) replaces its old connection; anyone else is refused
-      for (const h of hosts) {
-        if (this.att(h).gid === gid) { try { h.close(4000, "replaced"); } catch {} }
-        else { this.ctx.acceptWebSocket(server, ["refused"]); this.ev(server, { ev: "taken" }); server.close(4001, "taken"); return new Response(null, { status: 101, webSocket: client }); }
-      }
+      const gid = clean(url.searchParams.get("gid"), 16);
+      const device = clean(url.searchParams.get("device"), 32);
+      if (meta.gid && meta.gid !== gid && (hosts.length || meta.hostGoneAt)) return this.refuse(server, client, "taken", 4001);
+      for (const h of hosts) { try { h.close(4000, "replaced"); } catch {} }
       this.ctx.acceptWebSocket(server, ["host"]);
       server.serializeAttachment({ role: "host", gid });
+      const back = !!meta.hostGoneAt;
+      await this.ctx.storage.put("meta", { ...meta, gid, code, device, region: regionOf(req.cf), hostGoneAt: 0 });
+      await this.ctx.storage.deleteAlarm();
+      this.ev(server, { ev: "region", region: regionOf(req.cf) });
+      if (meta.name) this.ev(server, { ev: "name", name: meta.name });
+      // tell the (returning) host who is still here, and tell guests the host is back
+      for (const g of this.sockets("guest")) { const a = this.att(g); this.ev(server, { ev: "join", id: a.id, name: a.name, device: a.device }); if (back) this.ev(g, { ev: "hostback" }); }
       return new Response(null, { status: 101, webSocket: client });
     }
 
     // guest
-    if (!hosts.length) {
-      this.ctx.acceptWebSocket(server, ["refused"]);
-      this.ev(server, { ev: "nohost" });
-      server.close(4002, "no host");
-      return new Response(null, { status: 101, webSocket: client });
-    }
-    const name = (url.searchParams.get("name") || "Player").slice(0, 20);
-    const device = (url.searchParams.get("device") || "").slice(0, 32);
-    // a guest reconnecting with the same device id replaces its old socket
+    if (!hosts.length && !meta.hostGoneAt) return this.refuse(server, client, "nohost", 4002);
+    const name = clean(url.searchParams.get("name"), 20) || "Player";
+    const device = clean(url.searchParams.get("device"), 32);
+    const known = (meta.devices || []).includes(device);
     for (const g of this.sockets("guest")) if (device && this.att(g).device === device) { try { g.close(4000, "replaced"); } catch {} }
     const live = this.sockets("guest").filter((g) => !(device && this.att(g).device === device));
-    if (live.length >= MAX_GUESTS) {
-      this.ctx.acceptWebSocket(server, ["refused"]);
-      this.ev(server, { ev: "full" });
-      server.close(4003, "full");
-      return new Response(null, { status: 101, webSocket: client });
-    }
+    const cap = Math.max(1, Math.min(MAX_GUESTS, (meta.wanted || 4) - 1));
+    if (!known && meta.locked) return this.refuse(server, client, "locked", 4006);
+    if (!known && live.length >= cap) return this.refuse(server, client, "full", 4003);
     const id = "g" + crypto.randomUUID().slice(0, 8);
     this.ctx.acceptWebSocket(server, ["guest", id]);
     server.serializeAttachment({ role: "guest", id, name, device });
-    this.ev(server, { ev: "joined", id });
+    if (device && !known) await this.ctx.storage.put("meta", { ...meta, devices: [...(meta.devices || []), device].slice(-12) });
+    this.ev(server, { ev: "joined", id, hostAway: !hosts.length });
     for (const h of hosts) this.ev(h, { ev: "join", id, name, device });
     return new Response(null, { status: 101, webSocket: client });
   }
+
   async webSocketMessage(ws, msg) {
-    if (typeof msg !== "string") return;
+    if (typeof msg !== "string" || msg.length > 1048576) return;
     const a = this.att(ws);
     if (a.role === "host") {
       if (msg.startsWith("!kick|")) { for (const g of this.sockets(msg.slice(6))) { try { g.close(4004, "removed"); } catch {} } return; }
+      if (msg.startsWith("!info|")) { await this.info(ws, msg.slice(6)); return; }
+      if (msg === "!reroll") { await this.reroll(ws); return; }
+      if (msg === "!close") { await this.alarmNow(); return; }
       const i = msg.indexOf("|");
       if (i < 1) return;
       const to = msg.slice(0, i), payload = msg.slice(i + 1);
-      const targets = to === "*" ? this.sockets("guest") : this.sockets(to);
-      for (const g of targets) { try { g.send(payload); } catch {} }
+      for (const g of (to === "*" ? this.sockets("guest") : this.sockets(to))) { try { g.send(payload); } catch {} }
     } else if (a.role === "guest") {
-      for (const h of this.sockets("host")) { try { h.send(a.id + "|" + msg); } catch {} }
+      const hosts = this.sockets("host");
+      if (hosts.length) { for (const h of hosts) { try { h.send(a.id + "|" + msg); } catch {} } return; }
+      // host away: let the waiting guests keep chatting with each other
+      if (msg.length < 600 && msg.includes('"t":"chat"')) {
+        let text = ""; try { text = clean(JSON.parse(msg).text, 200); } catch {}
+        if (!text || BAD.test(text)) return;
+        const out = JSON.stringify({ t: "chat", m: { from: a.name, text, tribe: null } });
+        for (const g of this.sockets("guest")) { try { g.send(out); } catch {} }
+      }
     }
   }
+
+  async info(ws, raw) {
+    let d; try { d = JSON.parse(raw); } catch { return; }
+    const meta = await this.meta();
+    const next = { ...meta, wanted: Math.max(2, Math.min(4, d.wanted | 0 || 4)), locked: !!d.locked };
+    if (!next.name) next.name = await this.lobby().claimName(meta.code || "", "");
+    await this.ctx.storage.put("meta", next);
+    if (!meta.name) this.ev(ws, { ev: "name", name: next.name });
+    const listing = {
+      code: next.code, name: next.name, region: next.region || "", public: !!d.public, device: next.device || "",
+      host: clean(d.host, 20) || "Host", joined: this.sockets("guest").length + 1, wanted: next.wanted,
+      bots: Math.max(0, Math.min(3, d.bots | 0)), size: clean(d.size, 10), diff: clean(d.diff, 10),
+      status: ["waiting", "playing", "paused"].includes(d.status) ? d.status : "waiting",
+      minutes: Math.max(0, d.minutes | 0), age: clean(d.age, 16), locked: !!d.locked,
+      extra: (d.extra && typeof d.extra === "object") ? JSON.parse(JSON.stringify(d.extra).slice(0, 400) || "{}") : {},
+    };
+    await this.lobby().upsert(listing);
+  }
+  async reroll(ws) {
+    const meta = await this.meta();
+    const name = await this.lobby().claimName(meta.code || "", meta.name || "");
+    await this.ctx.storage.put("meta", { ...meta, name });
+    this.ev(ws, { ev: "name", name });
+  }
+
   async webSocketClose(ws, code) {
     const a = this.att(ws);
+    if (code === 4000) return; // replaced by the same phone reconnecting
     if (a.role === "host") {
-      if (code === 4000) return; // replaced by the same host reconnecting
-      for (const g of this.sockets("guest")) { this.ev(g, { ev: "hostgone" }); try { g.close(4005, "host left"); } catch {} }
+      const meta = await this.meta();
+      if (!this.sockets("host").filter(h => h !== ws).length) {
+        await this.ctx.storage.put("meta", { ...meta, hostGoneAt: Date.now() });
+        for (const g of this.sockets("guest")) this.ev(g, { ev: "hostgone", until: Date.now() + HOST_GRACE_MS });
+        await this.ctx.storage.setAlarm(Date.now() + HOST_GRACE_MS);
+        if (!this.sockets("guest").length) await this.ctx.storage.setAlarm(Date.now() + 60 * 1000);
+        await this.lobby().setStatus(meta.code || "", "hostaway");
+      }
     } else if (a.role === "guest") {
-      if (code === 4000) return;
       for (const h of this.sockets("host")) this.ev(h, { ev: "leave", id: a.id });
     }
     try { ws.close(); } catch {}
   }
-  async webSocketError(ws) {
-    await this.webSocketClose(ws, 1006);
+  async webSocketError(ws) { await this.webSocketClose(ws, 1006); }
+
+  // the host closed the game on purpose
+  async alarmNow() {
+    const meta = await this.meta();
+    for (const g of this.sockets("guest")) { this.ev(g, { ev: "closed", why: "host" }); try { g.close(4005, "closed"); } catch {} }
+    await this.lobby().remove(meta.code || "");
+    await this.ctx.storage.deleteAll();
+  }
+  // the host never came back: end the game for everyone and free the name
+  async alarm() {
+    if (this.sockets("host").length) return;
+    const meta = await this.meta();
+    for (const g of this.sockets("guest")) { this.ev(g, { ev: "closed" }); try { g.close(4005, "closed"); } catch {} }
+    await this.lobby().remove(meta.code || "");
+    await this.ctx.storage.deleteAll();
+  }
+}
+
+/* ================= game list + lobby chat (one for everyone) ================= */
+export class Lobby extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+  async games() { return (await this.ctx.storage.get("games")) || {}; }
+  async save(g) { await this.ctx.storage.put("games", g); }
+  publicList(g) {
+    return Object.values(g).filter((x) => x.public && x.status !== "hostaway")
+      .map(({ device, public: _p, at, ...rest }) => rest)
+      .sort((a, b) => (a.status === "waiting" ? 0 : 1) - (b.status === "waiting" ? 0 : 1) || b.created - a.created);
+  }
+  async broadcast() {
+    const list = JSON.stringify({ t: "list", games: this.publicList(await this.games()) });
+    for (const s of this.ctx.getWebSockets()) { try { s.send(list); } catch {} }
+  }
+  async fetch(req) {
+    const [client, server] = Object.values(new WebSocketPair());
+    const url = new URL(req.url);
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ device: clean(url.searchParams.get("device"), 32), name: clean(url.searchParams.get("name"), 20) || "Player", last: 0 });
+    server.send(JSON.stringify({ t: "list", games: this.publicList(await this.games()) }));
+    server.send(JSON.stringify({ t: "chatlog", log: (await this.ctx.storage.get("chat")) || [] }));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  async webSocketMessage(ws, msg) {
+    if (typeof msg !== "string" || msg.length > 1000) return;
+    let d; try { d = JSON.parse(msg); } catch { return; }
+    if (d.t !== "chat") return;
+    const a = ws.deserializeAttachment() || {};
+    const now = Date.now();
+    if (now - (a.last || 0) < 3000) { try { ws.send(JSON.stringify({ t: "slow" })); } catch {} return; }
+    const text = clean(d.text, 140).trim();
+    if (!text) return;
+    if (BAD.test(text)) { try { ws.send(JSON.stringify({ t: "blocked" })); } catch {} return; }
+    a.last = now; if (d.name) a.name = clean(d.name, 20) || a.name; ws.serializeAttachment(a);
+    const m = { from: a.name, text, at: now };
+    const log = ((await this.ctx.storage.get("chat")) || []).concat(m).slice(-50);
+    await this.ctx.storage.put("chat", log);
+    const out = JSON.stringify({ t: "chat", m });
+    for (const s of this.ctx.getWebSockets()) { try { s.send(out); } catch {} }
+  }
+  async webSocketClose(ws) { try { ws.close(); } catch {} }
+
+  // ---- called by rooms ----
+  async claimName(code, current) {
+    const g = await this.games();
+    const taken = new Set(Object.values(g).filter((x) => x.code !== code).map((x) => (x.name || "").toLowerCase()));
+    const pool = KINGDOMS.filter((k) => k !== current);
+    for (let n = 0; n < ROMAN.length; n++) {
+      const free = pool.map((k) => k + ROMAN[n]).filter((k) => !taken.has(k.toLowerCase()));
+      if (free.length) {
+        const name = free[Math.floor(Math.random() * free.length)];
+        if (code) { g[code] = { ...(g[code] || { code, created: Date.now() }), name, at: Date.now() }; await this.save(g); }
+        return name;
+      }
+    }
+    return "Realm " + Math.floor(Math.random() * 9000 + 1000);
+  }
+  async upsert(l) {
+    if (!l || !l.code) return;
+    const g = await this.games();
+    // one open game per phone: a newer game from the same phone replaces the older listing
+    for (const [c, x] of Object.entries(g)) if (c !== l.code && l.device && x.device === l.device) delete g[c];
+    g[l.code] = { ...(g[l.code] || { created: Date.now() }), ...l, at: Date.now() };
+    await this.save(g);
+    await this.broadcast();
+    if (!(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + 60 * 1000);
+  }
+  async setStatus(code, status) {
+    const g = await this.games();
+    if (!g[code]) return;
+    g[code].status = status; g[code].at = Date.now();
+    await this.save(g); await this.broadcast();
+  }
+  async remove(code) {
+    const g = await this.games();
+    if (!g[code]) return;
+    delete g[code]; await this.save(g); await this.broadcast();
+  }
+  // drop listings whose host stopped sending updates (closed tab, dead phone); host-away games keep 11 minutes
+  async alarm() {
+    const g = await this.games(), now = Date.now();
+    let changed = false;
+    for (const [c, x] of Object.entries(g)) {
+      const limit = x.status === "hostaway" ? 11 * 60 * 1000 : 2.5 * 60 * 1000;
+      if (now - (x.at || 0) > limit) { delete g[c]; changed = true; }
+    }
+    if (changed) { await this.save(g); await this.broadcast(); }
+    if (Object.keys(g).length) await this.ctx.storage.setAlarm(now + 60 * 1000);
   }
 }

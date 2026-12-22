@@ -16,7 +16,7 @@ function fly(u,x,y,dt,reach=4){
   u.mv=1;const sx=dx-dy;if(Math.abs(sx)>.4)u.face=sx<0?-1:1;return false}
 function circleHome(u,dt){const h=airHome(u);if(!h)return;const a=G.t*.5+u.id;fly(u,h.x+Math.cos(a)*34,h.y+Math.sin(a)*34,dt,2)}
 function bomb(u,x,y,dmg,r,big){
-  for(const e of G.ents){if(isR(e)||e.o===u.o||e.away||isAir(e)||!alive(e)||!canHit(u,e))continue;if(edist({x,y},e)<r){e.hp-=dmg;if(isB(e))gridDirty=true}}
+  for(const e of G.ents){if(isR(e)||e.o===u.o||e.away||isAir(e)||!alive(e)||!canHit(u,e))continue;if(edist({x,y},e)<r){e.hp-=dmg;e.hitBy=u.id;e.hitT=G.t;if(isB(e))gridDirty=true}}
   emitFx({x,y,l:big?1.6:1,k:big?'nuke':'boom'});sfx('crash',x,y);if(big)sfx('crash',x+10,y);
 }
 function updAir(u,dt){
@@ -38,7 +38,7 @@ function updAir(u,dt){
     if(!isAir(T2)&&u.nuke&&isB(T2)){if(fly(u,T2.x,T2.y,dt,half(T2)+3)){bomb(u,T2.x,T2.y,420*m,48,true);u.nuke=0;u.cmd=null}return}
     const d=D(u.x,u.y,T2.x,T2.y);
     if(d>s.rng*.8)fly(u,T2.x,T2.y,dt);else{const a=G.t*2+u.id;fly(u,T2.x+Math.cos(a)*s.rng*.6,T2.y+Math.sin(a)*s.rng*.6,dt)}
-    if(d<s.rng&&u.cd<=0){T2.hp-=s.atk*m;u.cd=s.cd;emitAr({x:u.x,y:u.y,tx:T2.x,ty:T2.y,l:.3,L:.3,ag:9,c:'#ffe08a',air:1,tair:isAir(T2)?1:0});sfx('arrow',T2.x,T2.y)}
+    if(d<s.rng&&u.cd<=0){T2.hp-=s.atk*m;T2.hitBy=u.id;T2.hitT=G.t;u.cd=s.cd;emitAr({x:u.x,y:u.y,tx:T2.x,ty:T2.y,l:.3,L:.3,ag:9,c:'#ffe08a',air:1,tair:isAir(T2)?1:0});sfx('arrow',T2.x,T2.y)}
     return;
   }
   // idle: find targets by itself while at war
