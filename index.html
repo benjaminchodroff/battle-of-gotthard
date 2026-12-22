@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<script>window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();window.__bip=e;var b=document.getElementById('inst');if(b)b.hidden=false})</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>Battle of Gotthard</title>
@@ -88,6 +89,11 @@ button:disabled{opacity:.45}
 #prompt .pr{background:rgba(12,24,17,.95);border:1px solid #d8a43a;border-radius:14px;padding:10px 12px;box-shadow:0 8px 24px rgba(0,0,0,.4)}
 #prompt p{margin:0 0 8px;font-size:14px;line-height:1.35}#prompt .left{color:var(--gold);font-weight:800}
 #prompt .prb{display:flex;gap:6px;flex-wrap:wrap}#prompt .prb button{flex:1 1 0;min-width:0;min-height:42px;border-radius:9px;border:1px solid #3f7a54;background:#2c5a3d;font-weight:800;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#guide{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px}
+#guide .gcard{background:#14261b;border:1px solid #3f7a54;border-radius:16px;padding:16px 18px;max-width:360px;width:100%}
+#guide h2{margin:0 0 8px;color:var(--gold);font-size:22px}#guide ol{margin:0 0 14px;padding-left:22px;line-height:1.5}#guide li{margin:6px 0}
+#guide .garrow{position:fixed;bottom:6px;left:50%;transform:translateX(-50%);font-size:34px;color:var(--gold);animation:gbob 1s ease-in-out infinite}
+@keyframes gbob{50%{transform:translate(-50%,8px)}}
 html,body,button,input,textarea{touch-action:manipulation}
 #btns button.u{max-width:20%}#btns button.warn{background:#7a2a22;border-color:#b04a3c}
 .menu #top>*{visibility:hidden}

@@ -233,8 +233,34 @@ const cap=s=>s[0].toUpperCase()+s.slice(1);
 function seg(key,vals,label,fmt){return `<p class="lbl">${label}</p><div class="seg" role="radiogroup" aria-label="${label}">${vals.map(v=>`<button role="radio" data-k="${key}" data-v="${v}" aria-checked="${String(OPT[key])===String(v)}">${fmt?fmt(v):cap(String(v))}</button>`).join('')}</div>`}
 function installHint(){
   const standalone=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
-  return standalone?'':'<p class="dd" style="color:var(--gold)">For offline play, open this in Safari, tap Share, then Add to Home Screen.</p>';
+  if(standalone)return '';
+  const and=/Android/i.test(navigator.userAgent);
+  if(window.__bip)return '<button class="big alt" id="inst" style="margin-top:10px">Install the game</button>';
+  if(IOS||and)return `<button class="big alt" id="inst" style="margin-top:10px">${IOS?'Install on iPhone':'Install the game'}</button>`;
+  return '';
 }
+function installGuide(){
+  const and=/Android/i.test(navigator.userAgent),safari=IOS&&!/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);
+  const shareIc='<svg viewBox="0 0 24 24" width="20" height="20" style="vertical-align:-4px"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5" stroke="#7fb8ff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 10H6v10h12V10h-2" stroke="#7fb8ff" stroke-width="2" fill="none" stroke-linejoin="round"/></svg>';
+  const steps=IOS?[
+    safari?`Tap <b>Share</b> ${shareIc} in Safari's bar. If you don't see it, tap <b>•••</b> first.`:`Tap <b>Share</b> ${shareIc} next to the address bar.`,
+    'Scroll down and tap <b>Add to Home Screen</b>.',
+    'Keep <b>Open as Web App</b> on, then tap <b>Add</b>.',
+    'Open Battle of Gotthard from your Home Screen. It works offline.']
+   :['Tap the browser menu <b>⋮</b> (top right).','Tap <b>Install app</b> or <b>Add to Home screen</b>.','Tap <b>Install</b>, then open the game from your Home Screen.'];
+  const el=document.createElement('div');el.id='guide';
+  el.innerHTML=`<div class="gcard"><h2>Install the game</h2><ol>${steps.map(s=>`<li>${s}</li>`).join('')}</ol><button class="big" id="gok">Got it</button></div>${IOS?'<div class="garrow">⬇</div>':''}`;
+  document.body.appendChild(el);
+  el.onclick=ev=>{if(ev.target===el||ev.target.id==='gok')el.remove()};
+}
+function wireInstall(){
+  const b=$('inst');if(!b)return;
+  b.onclick=async()=>{
+    if(window.__bip){const p=window.__bip;window.__bip=null;try{await p.prompt();const r=await p.userChoice;if(r&&r.outcome==='accepted')b.remove()}catch(e){installGuide()}}
+    else installGuide();
+  };
+}
+window.addEventListener('appinstalled',()=>{window.__bip=null;const b=$('inst');if(b)b.remove();msg&&msg('Installed! Open it from your Home Screen.')});
 function intro(resume){
   if(resume){
     overlay(`<h1>Battle of Gotthard</h1><p>Your battle is waiting where you left it.</p>
@@ -245,6 +271,7 @@ function intro(resume){
   overlay(`<h1>Battle of Gotthard</h1><p>Build a village, raise an army, rise through the ages and outlast every rival tribe.</p>
   ${installHint()}
   <div style="display:grid;gap:10px;margin-top:18px"><button class="big" id="solo">Single player</button>${mpSupported()?'<button class="big alt" id="mp">Multiplayer</button>':''}</div>`,true);
+  wireInstall();
   $('solo').onclick=()=>{startAudio();soloSetup()};
   $('mp')&&($('mp').onclick=()=>{startAudio();mpMenu()});
 }
