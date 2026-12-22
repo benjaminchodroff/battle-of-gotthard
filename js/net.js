@@ -76,11 +76,11 @@ const newCode=()=>Array.from({length:4},()=>CODE_CH[Math.random()*CODE_CH.length
 function myDevice(){let t='';try{t=localStorage.getItem('bog-device');if(!t){t=Math.random().toString(36).slice(2,12);localStorage.setItem('bog-device',t)}}catch(e){t=t||Math.random().toString(36).slice(2,12)}return t}
 const vchan=send=>({readyState:'open',bufferedAmount:0,send,onopen:null,onmessage:null,onclose:null,close(){}});
 const inviteLink=()=>location.origin+location.pathname+'#'+NET.room;
-function myGames(){try{return JSON.parse(localStorage.getItem('bog-mygames')||'[]').filter(g=>Date.now()-g.at<86400000)}catch(e){return[]}}
+function myGames(){try{const live=new Set((NET.games||[]).map(g=>g.code));return JSON.parse(localStorage.getItem('bog-mygames')||'[]').filter(g=>live.has(g.code)||Date.now()-g.at<3600000)}catch(e){return[]}}
 function rememberGame(code,name){try{const l=myGames().filter(g=>g.code!==code);l.unshift({code,name:name||code,at:Date.now()});localStorage.setItem('bog-mygames',JSON.stringify(l.slice(0,6)))}catch(e){}}
 function hostOnline(){
   hostStart();NET.online=true;NET.room=newCode();NET.gname='';NET.region='';NET.lastAct=Date.now();
-  NET.settings={...NET.settings,wanted:2,pub:'public',locked:false,ai:0};
+  NET.settings={...NET.settings,wanted:2,pub:'public',locked:false,ai:0};NET.lastUse=Date.now();
   sysChat('Opening your online game…');relayHostConnect(0);showLobby();
 }
 function relayHostConnect(tries){
@@ -92,6 +92,7 @@ function relayHostConnect(tries){
       if(d.ev==='taken'){ws.onclose=null;NET.room=newCode();relayHostConnect(0);return}
       if(d.ev==='name'){NET.gname=d.name;rememberGame(NET.room,d.name);renderRoom();lobbyChanged();return}
       if(d.ev==='region'){NET.region=d.region;return}
+      if(d.ev==='closed'){ws.onclose=null;gameClosed('This game was closed because nobody used it for 60 minutes.');return}
       if(d.ev==='join'){onlineJoin(d);return}
       if(d.ev==='leave'){const p=NET.peers.find(q=>q.rid===d.id);if(p&&p.dc&&p.dc.onclose)p.dc.onclose();return}
       return}
@@ -108,9 +109,9 @@ function sendInfo(force){
   const now=Date.now();if(!force&&now-infoT<800)return;infoT=now;
   const st=NET.settings,status=NET.phase==='game'?'playing':NET.phase==='paused'?'paused':'waiting';
   try{NET.ws.send('!info|'+JSON.stringify({public:st.pub!=='private',wanted:st.wanted||2,bots:st.ai||0,size:st.size,diff:st.diff,status,
-    minutes:status==='waiting'||!G?0:Math.floor(G.t/60),age:status==='waiting'?'':leadAge(),host:NET.name,locked:!!st.locked,extra:{}}))}catch(e){}
+    idle:Math.floor((Date.now()-(NET.lastUse||Date.now()))/1000),minutes:status==='waiting'||!G?0:Math.floor(G.t/60),age:status==='waiting'?'':leadAge(),host:NET.name,locked:!!st.locked,extra:{}}))}catch(e){}
 }
-setInterval(()=>{sendInfo(true);
+setInterval(()=>{sendInfo(true);if(NET.online&&NET.room&&(NET.role==='host'||NET.role==='client')&&NET.phase&&NET.phase!=='lobby'){const g=myGames().find(x=>x.code===NET.room);rememberGame(NET.room,g&&g.name)}
   // close a waiting room nobody has touched for 30 minutes
   if(NET.role==='host'&&NET.online&&NET.phase==='lobby'&&Date.now()-(NET.lastAct||Date.now())>30*60*1000){closeOnline();msg('Your waiting room closed after 30 quiet minutes')}
 },30000);
@@ -144,7 +145,7 @@ function joinOnline(code){
         if(d.ev==='locked'){fail('The host has locked that game.');return}
         if(d.ev==='hostgone'){NET.hostGone=true;if(NET.hostPeer)NET.hostPeer.connected=false;guestAway(d.until);return}
         if(d.ev==='hostback'){NET.hostGone=false;const hp=NET.hostPeer;if(hp){hp.connected=true;hp.seen=performance.now();rawSend(hp,{t:'hello',name:NET.name,gid:NET.gid})}clearInterval(NET.awayT);return}
-        if(d.ev==='closed'){gameClosed(d.why==='host'?'The host closed the game.':'The host didn\'t come back within 10 minutes, so the game has ended.');return}
+        if(d.ev==='closed'){gameClosed(d.why==='host'?'The host closed the game.':d.why==='idle'?'This game was closed because nobody used it for 60 minutes.':'The host didn\'t come back within 10 minutes, so the game has ended.');return}
         return}
       const hp=NET.hostPeer;if(hp&&hp.dc&&hp.dc.onmessage)hp.dc.onmessage({data:s})};
     ws.onclose=()=>{if(NET.ws!==ws)return;if(!done){fail("Couldn't reach the online server");return}if(NET.closedShown)return;const hp=NET.hostPeer;if(hp&&hp.dc&&hp.dc.onclose)hp.dc.onclose()};
@@ -251,6 +252,8 @@ async function hostAccept(peer,code){
 }
 function freeSlot(){const used=new Set(NET.peers.filter(p=>!p.kicked).map(p=>p.tribe));return SLOTS.slice(1).find(s=>!used.has(s))}
 function hostRecv(peer,d){
+  if(d.t==='resync'){peer.needFull=true;return}
+  if(d.t!=='ping'&&d.t!=='pong'&&d.t!=='ack')NET.lastUse=Date.now();
   if(d.t==='hello'){peer.name=String(d.name||peer.name||'Player').slice(0,20);peer.connected=true;peer.gone=false;
     sysChat(peer.name+(peer.rejoin?' rejoined':' joined'));
     if(peer.botTaken&&G){peer.botTaken=false;botTakeover(peer.tribe,false);sysChat(peer.name+' takes the '+TNAME[peer.tribe]+' tribe back from the computer.')}
@@ -356,11 +359,13 @@ function clientRecv(d){
   if(d.t==='ping')return;
   if(d.t==='refuse'){gameClosed(d.why||'You could not join that game.');return}
   if(d.t==='lobby'){NET.lobby=d;if(d.you)ME=d.you;NET.phase=d.phase;NET.localChat=d.chat.slice();
-    if(d.phase==='lobby'||d.phase==='paused'){running=false;releaseWake();showLobby()}else if(!$('ov').hidden&&$('lobby'))renderLobby(d);return}
+    if(d.phase==='lobby'||d.phase==='paused'){running=false;releaseWake();showLobby()}
+    else if(d.phase==='game'&&G&&G.cl&&!running&&!$('awc')){hideOv();running=true;keepAwake();ui(true)} // the full state arrived before the start signal
+    else if(!$('ov').hidden&&$('lobby'))renderLobby(d);return}
   if(d.t==='chat'){NET.localChat.push(d.m);renderChat();return}
   if(d.t==='cd'){renderCountdown(d.n);return}
   if(d.t==='full'){loadFull(d);return}
-  if(d.t==='s'){if(G&&G.cl)applySnap(d.s,d.e,d.rm);return}
+  if(d.t==='s'){if(G&&G.cl)applySnap(d.s,d.e,d.rm);else if(performance.now()-(NET.askFull||0)>2000){NET.askFull=performance.now();NET.sendHost({t:'resync'})}return} // updates but no full world yet: ask for it again
   if(d.t==='resume'){NET.phase='game';hideOv();running=true;keepAwake();ui(true);return}
 }
 function loadFull(d){
@@ -508,11 +513,11 @@ function showLobby(){
   <div id="lp"></div><div id="pairbox"></div><div id="ls"></div>
   <div class="chat"><div id="lc" class="log"></div><form id="cf" class="crow"><input id="ci" class="inp" maxlength="200" placeholder="Message" autocomplete="off"><button class="sm" type="submit">Send</button></form></div>
   <div id="la" style="display:grid;gap:8px;margin-top:12px"></div><p id="cdn" class="cd"></p>${logBox()}</div>`,true);
-  $('cf').onsubmit=e=>{e.preventDefault();const v=$('ci').value.trim();if(!v)return;$('ci').value='';if(NET.role==='host')addChat(NET.name,v,'p');else NET.sendHost({t:'chat',text:v})};
+  $('cf').onsubmit=e=>{e.preventDefault();const v=$('ci').value.trim();if(!v)return;$('ci').value='';NET.lastUse=Date.now();if(NET.role==='host')addChat(NET.name,v,'p');else NET.sendHost({t:'chat',text:v})};
   renderLobby(NET.role==='host'?lobbyState():NET.lobby||{players:[],settings:NET.settings,phase:NET.phase});renderChat();renderRoom();
 }
 function renderLobby(s){
-  if(!$('lobby'))return;const host=NET.role==='host',paused=s.phase==='paused';
+  if(!$('lobby')||!$('lt'))return;const host=NET.role==='host',paused=s.phase==='paused';
   $('lt').textContent=paused?'Game paused':'Waiting room';
   $('lr').textContent=paused?(s.reason||'')+' Everyone taps Ready, then the host resumes.':host?(NET.online?'Share the room code. Up to 3 friends can join from anywhere.':'Add up to 3 players. Each one scans your code, then you scan theirs.'):'Waiting for the host to start the game.';
   $('lp').innerHTML=(s.players||[]).map(p=>{const me=p.tribe===ME;const st=p.host?'Host':p.bot?'Computer is playing for them':!p.connected?(p.ever?'Disconnected':'Pairing…'):(p.ready?'Ready':'Not ready');
