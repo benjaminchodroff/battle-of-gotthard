@@ -170,19 +170,37 @@ function drawAir(u){
   const hd=u._hd??(u.face<0?Math.PI:0),bob=Math.sin(G.t*3+u.id)*1.2,y=sy-ALT+bob;
   ctx.fillStyle='rgba(0,0,0,.22)';ell(sx,sy,u.k==='bomber'?9:7,3);
   ctx.save();ctx.translate(sx,y);ctx.rotate(hd);
+  const spin=G.t*40;
   if(u.k==='plane'){
-    poly([[-3,-1],[4,-11],[7,-11],[3,-1]],shade(tc[0],-10));poly([[-3,1],[4,11],[7,11],[3,1]],tc[0]);
-    ctx.fillStyle='#eef2f5';ctx.beginPath();ctx.ellipse(0,0,11,2.6,0,0,7);ctx.fill();
-    ctx.fillStyle=tc[0];ctx.fillRect(-9,-.6,16,1.2);poly([[-11,0],[-13,-5],[-9,-1]],tc[1]);
-    ctx.fillStyle='#6aa9d8';ctx.fillRect(8,-1,2,2);
+    if(ag<=8){ // propeller airliner, silver
+      poly([[-1,-1],[3,-12],[6,-12],[4,-1]],'#b9c0c6');poly([[-1,1],[3,12],[6,12],[4,1]],'#cfd5da');
+      ctx.fillStyle='#d9dee2';ctx.beginPath();ctx.ellipse(0,0,11,2.4,0,0,7);ctx.fill();ctx.fillStyle=tc[0];ctx.fillRect(-9,-.5,15,1);
+      poly([[-11,0],[-13,-5],[-9,-1]],'#b9c0c6');for(const w of [-7,7]){circ(5,w,1.3,'#555');line(6.5,w-2.5*Math.cos(spin),6.5,w+2.5*Math.cos(spin),'rgba(40,40,40,.6)',.8)}
+    }else if(ag===9){ // jet airliner, swept wings
+      poly([[-3,-1],[-6,-13],[-3,-13],[3,-1]],'#e8ecef');poly([[-3,1],[-6,13],[-3,13],[3,1]],'#f4f6f8');
+      ctx.fillStyle='#ffffff';ctx.beginPath();ctx.ellipse(0,0,12,2.4,0,0,7);ctx.fill();ctx.fillStyle=tc[0];ctx.fillRect(-10,-.4,18,.9);
+      poly([[-12,0],[-15,-5],[-10,-1]],tc[0]);for(const w of [-6,6])ctx.fillStyle='#9aa4ad',ctx.fillRect(-3,w-1,4,2);ctx.fillStyle='#6aa9d8';ctx.fillRect(9,-1,2,2);
+    }else{ // spaceplane
+      poly([[12,0],[-2,-3],[-9,-10],[-8,0],[-9,10],[-2,3]],'#2c3342');poly([[12,0],[0,-1.4],[0,1.4]],tc[0]);
+      circ(5,0,1.4,'#9fe3ff');ctx.globalAlpha=.7+.3*Math.random();ctx.fillStyle='#7fe0ff';ctx.beginPath();ctx.ellipse(-10,0,3,1.4,0,0,7);ctx.fill();ctx.globalAlpha=1;
+    }
   }else if(u.k==='bomber'){
-    poly([[-2,-2],[3,-15],[7,-15],[5,-2]],'#4a5058');poly([[-2,2],[3,15],[7,15],[5,2]],'#5a6068');
-    for(const w of [-10,-6,6,10]){circ(4,w,1.4,'#2b2f35')}
-    ctx.fillStyle='#626a73';ctx.beginPath();ctx.ellipse(0,0,12,3,0,0,7);ctx.fill();
-    ctx.fillStyle=tc[0];ctx.fillRect(-4,-3,3,6);poly([[-12,0],[-15,-6],[-10,-1]],'#4a5058');poly([[-12,0],[-15,6],[-10,1]],'#4a5058');
-  }else{ // jet
-    poly([[11,0],[-6,-8],[-3,0],[-6,8]],ag>=10?'#2b313c':'#7b8794');poly([[11,0],[-4,-2],[-4,2]],tc[0]);
-    circ(3,0,1.4,'#9fe3ff');ctx.fillStyle='rgba(255,170,60,.8)';ctx.beginPath();ctx.ellipse(-6.5,0,2+Math.random(),1,0,0,7);ctx.fill();
+    if(ag<=8){ // four-engine propeller bomber, olive
+      poly([[-2,-2],[3,-16],[7,-16],[5,-2]],'#5b6b3a');poly([[-2,2],[3,16],[7,16],[5,2]],'#6b7b48');
+      for(const w of [-11,-6,6,11]){circ(5,w,1.4,'#2b2f35');line(6.8,w-2.6*Math.cos(spin+w),6.8,w+2.6*Math.cos(spin+w),'rgba(30,30,30,.6)',.8)}
+      ctx.fillStyle='#6b7b48';ctx.beginPath();ctx.ellipse(0,0,12,3,0,0,7);ctx.fill();circ(10,0,1.6,'#9fd3ff');ctx.fillStyle=tc[0];ctx.fillRect(-5,-3,3,6);
+      poly([[-12,0],[-15,-6],[-10,-1]],'#5b6b3a');poly([[-12,0],[-15,6],[-10,1]],'#5b6b3a');
+    }else if(ag===9){ // stealth flying wing
+      poly([[9,0],[-6,-17],[-8,-13],[-5,-8],[-8,-4],[-5,0],[-8,4],[-5,8],[-8,13],[-6,17]],'#23272e');poly([[9,0],[2,-2],[2,2]],'#3a4250');ctx.fillStyle=tc[0];ctx.fillRect(-1,-6,2,12);
+    }else{ // orbital gunship
+      ctx.fillStyle='#2c3342';ctx.beginPath();for(let i=0;i<6;i++){const a=i*Math.PI/3;ctx.lineTo(Math.cos(a)*11,Math.sin(a)*8)}ctx.closePath();ctx.fill();
+      ctx.globalAlpha=.6+.4*Math.sin(G.t*6+u.id);circ(0,0,4,tc[0]);circ(0,0,2,'#fff');ctx.globalAlpha=1;for(const w of [-8,8])circ(-6,w*.7,1.5,'#7fe0ff');
+    }
+  }else{ // fighter jet
+    if(ag<=9){poly([[11,0],[-6,-8],[-3,0],[-6,8]],'#7b8794');poly([[11,0],[-4,-2],[-4,2]],tc[0]);poly([[-5,0],[-9,-4],[-7,0],[-9,4]],'#6b7784');circ(4,0,1.4,'#9fe3ff');
+      ctx.fillStyle='rgba(255,170,60,.8)';ctx.beginPath();ctx.ellipse(-6.5,0,2+Math.random(),1,0,0,7);ctx.fill();}
+    else{poly([[12,0],[2,-2],[-2,-9],[-5,-8],[-3,-2],[-7,0],[-3,2],[-5,8],[-2,9],[2,2]],'#1c2029');poly([[12,0],[3,-1],[3,1]],tc[0]);circ(5,0,1.3,'#9fe3ff');
+      ctx.globalAlpha=.6+.4*Math.random();ctx.fillStyle='#7fe0ff';ctx.beginPath();ctx.ellipse(-8.5,0,3,1.2,0,0,7);ctx.fill();ctx.globalAlpha=1;}
     if(u.nuke){ctx.fillStyle='#e8d64a';ctx.fillRect(-1,4,4,1.4)}
   }
   ctx.restore();
