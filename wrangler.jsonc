@@ -1,0 +1,15 @@
+{
+  // Battle of Gotthard multiplayer relay (Cloudflare Worker + one Durable Object per room).
+  // This copy at the repository root lets Cloudflare's Git build deploy the relay even when no
+  // root directory is set. The code lives in relay/; relay/wrangler.jsonc is the same setup.
+  "name": "battle-of-gotthard",
+  "main": "relay/src/index.js",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "vars": {
+    "ALLOWED_ORIGINS": "https://benjaminchodroff.github.io,http://localhost:8765,http://localhost:8766,http://127.0.0.1:8765"
+  }
+}
