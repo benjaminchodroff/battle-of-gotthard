@@ -1,7 +1,7 @@
 {
   // Battle of Gotthard multiplayer relay: one Durable Object per game room.
   // Deploy with:  npx wrangler login   then   npx wrangler deploy
-  "name": "gotthard-relay",
+  "name": "battle-of-gotthard",
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
   "durable_objects": {

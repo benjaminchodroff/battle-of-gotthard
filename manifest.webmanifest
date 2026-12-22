@@ -1,6 +1,6 @@
 {
   "name": "Battle of Gotthard",
-  "short_name": "Gotthard",
+  "short_name": "Battle of Gotthard",
   "description": "An isometric real-time strategy game. Gather, build, convert and conquer. Plays offline.",
   "start_url": "./",
   "scope": "./",

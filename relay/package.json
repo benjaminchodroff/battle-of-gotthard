@@ -1,0 +1,13 @@
+{
+  "name": "battle-of-gotthard-relay",
+  "private": true,
+  "description": "Online multiplayer relay for Battle of Gotthard (Cloudflare Worker + Durable Objects)",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "preview": "wrangler preview",
+    "dev": "wrangler dev"
+  },
+  "devDependencies": {
+    "wrangler": "^4.176.2"
+  }
+}
