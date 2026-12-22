@@ -45,8 +45,10 @@ function updAir(u,dt){
   u.scan=(u.scan||0)-dt;
   if(u.scan<=0){u.scan=.8;
     let t=null;
-    if(u.k==='jet')t=nearest(u,e=>isAir(e)&&canHit(u,e),360)||nearest(u,e=>(isU(e)||isB(e)&&e.k!=='fence')&&canHit(u,e),240);
-    else t=nearest(u,e=>isB(e)&&e.k!=='fence'&&canHit(u,e),480)||nearest(u,e=>isU(e)&&!isAir(e)&&canHit(u,e),300);
+    // aircraft only go after what their tribe can see: watchtower radar and satellites extend this
+    const sees=e=>visTo(u.o,e);
+    if(u.k==='jet')t=nearest(u,e=>isAir(e)&&canHit(u,e)&&sees(e),500)||nearest(u,e=>(isU(e)||isB(e)&&e.k!=='fence')&&canHit(u,e)&&sees(e),400);
+    else t=nearest(u,e=>isB(e)&&e.k!=='fence'&&canHit(u,e)&&sees(e),700)||nearest(u,e=>isU(e)&&!isAir(e)&&canHit(u,e)&&sees(e),400);
     if(t){u.cmd={t:'atk',id:t.id};return}
   }
   circleHome(u,dt);

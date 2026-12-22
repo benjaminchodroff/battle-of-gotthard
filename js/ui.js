@@ -20,7 +20,7 @@ function pick(sx,sy){
   const tol=Math.max(10,16/cam.z);let best=null,bd=1e9,tier=9;
   const [wx,wy]=unIso(sx,sy);
   for(const e of G.ents){
-    if(e.away)continue;const [ex,ey]=iso(e.x,e.y);if(Math.abs(ex-sx)>80||Math.abs(ey-sy)>90)continue;let t,d;
+    if(e.away||!shown(e))continue;const [ex,ey]=iso(e.x,e.y);if(Math.abs(ex-sx)>80||Math.abs(ey-sy)>90)continue;let t,d;
     if(isU(e)){t=0;d=D(sx,sy,ex,ey-(isAir(e)?ALT:isShip(e)?6:10));if(d>tol+(isShip(e)?8:0))continue}
     else if(isB(e)){const h=half(e);t=1;const hw=h*2*K,hh=ST[e.k].walk?h*K:h*K+40;
       const inFoot=Math.abs(wx-e.x)<h&&Math.abs(wy-e.y)<h;
