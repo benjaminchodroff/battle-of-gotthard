@@ -188,12 +188,14 @@ function renderRoom(){
 /* ---------- multiplayer screen: game list, quick join, lobby chat ---------- */
 function connectLobby(){
   if(NET.lws&&NET.lws.readyState<2)return;
-  let ws;try{ws=new WebSocket(relayBase()+'/lobby?device='+myDevice()+'&name='+encodeURIComponent(myName()||'Player'))}catch(e){return}
+  let ws;try{ws=new WebSocket(relayBase()+'/lobby?device='+myDevice()+'&name='+encodeURIComponent(myName()))}catch(e){return}
   NET.lws=ws;NET.games=NET.games||[];
+  ws.onopen=()=>{try{ws.send(JSON.stringify({t:'name',op:'get',current:myName()}))}catch(e){}};
   ws.onmessage=e=>{let d;try{d=JSON.parse(e.data)}catch(x){return}
     if(d.t==='list'){NET.games=d.games||[];renderGames()}
     else if(d.t==='chatlog'){NET.lchat=d.log||[];renderLobbyChat()}
     else if(d.t==='chat'){NET.lchat=(NET.lchat||[]).concat(d.m).slice(-50);renderLobbyChat()}
+    else if(d.t==='yourname'){setName(d.name);if(d.wait)msg('You can pick a new name in '+Math.ceil(d.wait/60)+' min')}
     else if(d.t==='slow')msg('Slow down: one message every 3 seconds');
     else if(d.t==='blocked')msg('That message was blocked');};
   ws.onclose=()=>{if(NET.lws===ws){NET.lws=null;if($('gl'))setTimeout(connectLobby,3000)}};
@@ -219,11 +221,15 @@ function renderLobbyChat(){
   const l=$('lcl');if(!l)return;l.innerHTML=(NET.lchat||[]).map(m=>`<p><b>${esc(m.from)}:</b> ${esc(m.text)}</p>`).join('')||'<p class="sys">Say hello to other players.</p>';l.scrollTop=1e6;
 }
 async function joinFromList(code,b){
-  saveName();if(b){b.disabled=true;b.textContent='…'}
+  saveName();lockName();if(b){b.disabled=true;b.textContent='…'}
   try{await joinOnline(code);closeLobby();try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}NET.phase='lobby';showLobby()}
   catch(e){NET.role=null;NET.online=false;msg(e.message);if(b){b.disabled=false;b.textContent='Join'}}
 }
-function saveName(){const i=$('nm');if(!i)return;NET.name=(i.value.trim()||'Player').slice(0,20);try{localStorage.setItem('bog-name',NET.name)}catch(e){}}
+function saveName(){NET.name=myName()||setName(randomLeader())}
+// player names are famous leaders; online the relay keeps them unique, offline we pick locally
+function setName(v){NET.name=String(v||'').slice(0,20)||randomLeader();try{localStorage.setItem('bog-name',NET.name)}catch(e){}const el=$('nmv');if(el)el.textContent=NET.name;return NET.name}
+function nameRow(){return `<p class="lbl">Your name</p><div class="crow"><div id="nmv" class="inp" style="display:flex;align-items:center;font-family:Cinzel,serif;font-weight:800;color:var(--gold)">${esc(myName())}</div><button class="sm" id="rrn" type="button">New name</button></div>`}
+function lockName(){try{NET.lws&&NET.lws.readyState===1&&NET.lws.send(JSON.stringify({t:'name',op:'lock'}))}catch(e){}}
 
 /* ---------- host ---------- */
 function hostStart(){
@@ -424,33 +430,33 @@ async function keepAwake(){try{if(NET.wake&&!NET.wake.released)return;NET.wake=a
 function releaseWake(){try{NET.wake&&NET.wake.release()}catch(e){}NET.wake=null}
 
 /* ---------- screens ---------- */
-function myName(){try{return localStorage.getItem('bog-name')||''}catch(e){return''}}
+function myName(){let v='';try{v=localStorage.getItem('bog-name')||''}catch(e){}if(!v||!LEADERS.includes(leaderBase(v))){v=randomLeader();try{localStorage.setItem('bog-name',v)}catch(e){}}return v}
 function mpMenu(prefill){
   if(!mpSupported()){msg('This browser cannot do multiplayer');return}
   if(relayBase()&&!prefill?.nearby){
     overlay(`<h1 style="font-size:30px">Multiplayer</h1>
-    <p class="lbl">Your name</p><input id="nm" class="inp" maxlength="20" placeholder="Name" value="${esc(myName())}">
+    ${nameRow()}
     <div class="row3" style="margin-top:12px"><button class="big" id="ho" style="flex:1;padding:0 10px">Host a game</button><button class="big alt" id="qj" style="flex:1;padding:0 10px">Quick join</button></div>
     <div class="crow" style="margin-top:8px"><input id="rc" class="inp" maxlength="6" placeholder="CODE" autocapitalize="characters" autocomplete="off" style="text-transform:uppercase;letter-spacing:.2em;font-weight:800" value="${esc(prefill?.code||'')}"><button class="sm" id="jo">Join with code</button></div>
     <div id="gl" style="margin-top:10px;text-align:left"><p class="dd">Loading games…</p></div>
     <div class="chat"><p class="lbl" style="max-width:none">Lobby chat</p><div id="lcl" class="log" style="max-height:110px"></div><form id="lcf" class="crow"><input id="lci" class="inp" maxlength="140" placeholder="Message everyone" autocomplete="off"><button class="sm" type="submit">Send</button></form></div>
     <div style="display:grid;gap:8px;margin-top:12px"><button class="big alt" id="nb">Nearby, no internet</button><button class="big alt" id="bk">Back</button></div>`,true);
     connectLobby();renderGames();renderLobbyChat();
-    $('nm').onchange=saveName;
-    $('ho').onclick=()=>{saveName();closeLobby();hostOnline()};
+    saveName();$('rrn').onclick=()=>{if(NET.lws&&NET.lws.readyState===1)NET.lws.send(JSON.stringify({t:'name',op:'next',current:NET.name}));else setName(nextLeader(NET.name))};
+    $('ho').onclick=()=>{saveName();lockName();setTimeout(()=>{closeLobby();hostOnline()},120)};
     $('qj').onclick=()=>{const open=(NET.games||[]).filter(g=>g.status==='waiting'&&!g.locked&&g.wanted>g.joined).sort((a,b)=>(b.wanted-b.joined)-(a.wanted-a.joined)||b.created-a.created);
       if(!open.length){msg('No open games right now. Host one!');return}joinFromList(open[0].code,$('qj'))};
     $('jo').onclick=()=>joinFromList($('rc').value,$('jo'));
     $('rc').onkeydown=e=>{if(e.key==='Enter')$('jo').click()};
-    $('lcf').onsubmit=e=>{e.preventDefault();saveName();const v=$('lci').value.trim();if(!v||!NET.lws||NET.lws.readyState!==1)return;$('lci').value='';NET.lws.send(JSON.stringify({t:'chat',text:v,name:NET.name}))};
+    $('lcf').onsubmit=e=>{e.preventDefault();saveName();const v=$('lci').value.trim();if(!v||!NET.lws||NET.lws.readyState!==1)return;$('lci').value='';NET.lws.send(JSON.stringify({t:'chat',text:v}))};
     $('nb').onclick=()=>{saveName();closeLobby();mpMenu({nearby:1})};$('bk').onclick=()=>{closeLobby();intro(false)};
     return;
   }
   overlay(`<h1 style="font-size:30px">Multiplayer</h1><p>Play with up to 3 friends on the same Wi-Fi or hotspot. No internet needed.</p>
-  <p class="lbl">Your name</p><input id="nm" class="inp" maxlength="20" placeholder="Name" value="${esc(myName())}">
+  ${nameRow()}
   <div style="display:grid;gap:8px;margin:16px 0 8px"><button class="big" id="hs">Host a game</button><button class="big alt" id="jn">Join a game</button><button class="big alt" id="bk">Back</button></div>
   <p class="dd">One phone hosts and runs the game. Everyone must be on the same network (a phone's Personal Hotspot works), or use Tailscale and text the codes to each other.</p>`,true);
-  const nm=()=>{NET.name=($('nm').value.trim()||'Player').slice(0,20);try{localStorage.setItem('bog-name',NET.name)}catch(e){}};
+  const nm=saveName;$('rrn').onclick=()=>setName(nextLeader(NET.name||myName()));
   $('hs').onclick=()=>{nm();hostStart()};$('jn').onclick=()=>{nm();joinStart()};$('bk').onclick=()=>relayBase()?mpMenu():intro(false);
 }
 function codeBox(code,title){
