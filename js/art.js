@@ -15,7 +15,7 @@ function tileColor(i,j,nz,nz2){
 function buildTerrain(){
   const R=rng(G.seed+3),nz=noise2(G.seed+11),nz2=noise2(G.seed+29);
   const pad=60,W=2*MW*K+2*pad,H=MW*K+2*pad+30;
-  TSC=Math.min(1.5,Math.sqrt((IOS?6e6:12e6)/(W*H)));
+  TSC=Math.min(1.5,Math.sqrt((IOS?8e6:14e6)/(W*H)));
   // Reuse one terrain canvas: iPhones have a hard cap on total canvas memory, and old canvases from
   // previous games aren't freed quickly, which can turn the whole map black.
   if(!terr)terr=document.createElement('canvas');terr.width=0;terr.height=0;terr.width=Math.round(W*TSC);terr.height=Math.round(H*TSC);
@@ -363,7 +363,7 @@ $('pause').onclick=pauseMenu;
 
 function start(d){
   fit();
-  if(d&&d.G&&!d.G.over&&d.G.seed&&d.G.tribes){G=d.G;G.age=G.age||{};G.rel=G.rel||{};G.sat=G.sat||{};G.tpt=G.tpt||{};G.pend=G.pend||[];G.pid=G.pid||1;setSize(G.N);POP=[0,360,240,180][G.foes];sel=d.sel||[];if(d.cam)cam=d.cam;buildTiles();gridDirty=true;rebuildGrid();bucketize();M=new Map(G.ents.map(e=>[e.id,e]));intro(true)}
+  if(d&&d.G&&!d.G.over&&d.G.seed&&d.G.tribes){G=d.G;setTimeout(()=>{try{buildTreeGrid()}catch(e){}},0);G.age=G.age||{};G.rel=G.rel||{};G.sat=G.sat||{};G.tpt=G.tpt||{};G.pend=G.pend||[];G.pid=G.pid||1;setSize(G.N);POP=[0,360,240,180][G.foes];sel=d.sel||[];if(d.cam)cam=d.cam;buildTiles();gridDirty=true;rebuildGrid();bucketize();M=new Map(G.ents.map(e=>[e.id,e]));intro(true)}
   else{newGame();M=new Map(G.ents.map(e=>[e.id,e]));splash()}
   buildTerrain();ui(true);drawMini();requestAnimationFrame(loop);
 }
