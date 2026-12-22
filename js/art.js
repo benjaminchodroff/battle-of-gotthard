@@ -223,9 +223,11 @@ const landscape=()=>matchMedia('(orientation:landscape) and (max-height:520px) a
 let rotPaused=false;
 function onRotate(){
   if(landscape()){if(running&&G&&!G.over&&!NET.role){running=false;rotPaused=true}}
-  else{if(rotPaused){rotPaused=false;if($('ov').hidden)running=true}setTimeout(()=>{try{fit();ui(true)}catch(e){}},120)}
+  else{if(rotPaused){rotPaused=false;if($('ov').hidden)running=true}
+    // iOS home-screen apps can come back from landscape scrolled down or with a stale height: reset both
+    for(const ms of [60,250,600])setTimeout(()=>{try{scrollTo(0,0);document.documentElement.scrollTop=0;document.body.scrollTop=0;fit();ui(true)}catch(e){}},ms)}
 }
-addEventListener('resize',onRotate);screen.orientation&&screen.orientation.addEventListener&&screen.orientation.addEventListener('change',onRotate);
+addEventListener('resize',onRotate);addEventListener('orientationchange',onRotate);window.visualViewport&&visualViewport.addEventListener('resize',onRotate);screen.orientation&&screen.orientation.addEventListener&&screen.orientation.addEventListener('change',onRotate);
 document.addEventListener('pointerdown',()=>{try{screen.orientation&&screen.orientation.lock&&screen.orientation.lock('portrait').catch(()=>{})}catch(e){}},{once:true});
 let menuDrawT=0;
 function loop(now){
@@ -276,7 +278,7 @@ function wireInstall(){
 window.addEventListener('appinstalled',()=>{window.__bip=null;const b=$('inst');if(b)b.remove();msg&&msg('Installed! Open it from your Home Screen.')});
 function intro(resume){
   if(resume){
-    overlay(`<h1>Battle of Gotthard</h1><p>Your battle is waiting where you left it.</p>
+    overlay(`<h1>Battle of Gotthard</h1><p>Your battle is saved where you left it: ${AGES[G.age&&G.age[ME]||0]} Age, ${cap(G.diff||'easy')}, ${Math.floor(G.t/60)} min in.</p>
     <div style="display:grid;gap:8px;margin-top:16px"><button class="big" id="go">Resume battle</button><button class="big alt" id="menu">Main menu</button></div>`,true);
     $('go').onclick=()=>{startAudio();hideOv();running=true;ui(true);drawMini()};
     $('menu').onclick=()=>intro(false);return;
@@ -318,7 +320,7 @@ function diplomacy(){
 }
 $('dip').onclick=diplomacy;
 function end(r){
-  G.over=r;running=false;
+  G.over=r;running=false;if(!NET.role)clearSave();
   overlay(`<h1>${r==='win'?'Victory':'Defeat'}</h1><p>${r==='win'?'Every rival Town Center has fallen.':'Your Town Center has fallen.'} ${cap(G.diff||'easy')} · ${cap(OPT.size)} map · Battle time ${Math.floor(G.t/60)}:${String(Math.floor(G.t%60)).padStart(2,'0')}.</p>${r==='win'&&!NET.role?'<button class="big" id="playon">Play on with a new tribe</button>':''}<button class="big${r==='win'&&!NET.role?' alt':''}" id="again">Play again</button>`,true);
   const po=$('playon');if(po)po.onclick=()=>{if(playOn()){hideOv();running=true;ui(true);drawMini()}else msg('There is no room for a new tribe')};
   if(NET.role){$('again').textContent='Back to waiting room';$('again').onclick=()=>{if(NET.role==='host'){NET.phase='lobby';NET.peers.forEach(p=>p.ready=false);lobbyChanged()}showLobby()};return}
@@ -361,5 +363,16 @@ function start(d){
   buildTerrain();ui(true);drawMini();requestAnimationFrame(loop);
 }
 window.claude?.hot?.snapshot?.(()=>({G,sel,cam}));
-window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+/* ---------- autosave: single-player games are saved on the phone and offered as "Resume battle" ---------- */
+const SAVE_KEY='bog-save-v1';
+function saveGame(){
+  if(!G||G.over||NET.role||!G.t||G.t<5)return;
+  try{localStorage.setItem(SAVE_KEY,JSON.stringify({G,sel,cam,v:1,at:Date.now()}))}catch(e){logErr&&logErr(e)}
+}
+function clearSave(){try{localStorage.removeItem(SAVE_KEY)}catch(e){}}
+function loadSave(){try{const d=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');return d&&d.G&&!d.G.over?d:null}catch(e){return null}}
+setInterval(()=>{if(running)saveGame()},15000);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)saveGame()});
+addEventListener('pagehide',saveGame);
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data&&window.claude.hot.data.G?window.claude.hot.data:(loadSave()||{}));
 window.__game={get G(){return G},tap,update,ai,declare,get cam(){return cam},set running(v){running=v},newGame,buildTerrain,OPT,spiralB,train,startTrade,get mouths(){return mouths},get SEA(){return SEA}};
