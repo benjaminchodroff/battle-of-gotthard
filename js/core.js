@@ -540,6 +540,12 @@ function spotted(u,T){
 
 function updU(u,dt){
   if(u.ride){rideTick(u);return}
+  // villagers, soldiers and priests slowly heal: after 6 s without taking damage they regain full health in about a minute
+  if((u.k==='vil'||u.k==='sol'||u.k==='pri')&&u.mhp){
+    if(u.lhp!=null&&u.hp<u.lhp-.01)u.hurtT=G.t;
+    if(u.hp<u.mhp&&u.hp>0&&G.t-(u.hurtT||-99)>6)u.hp=Math.min(u.mhp,u.hp+u.mhp/60*dt);
+    u.lhp=u.hp;
+  }
   if(ST[u.k].air){updAir(u,dt);return}
   const s=ST[u.k];u.mv=0;u.work=0;u.cd=Math.max(0,u.cd-dt);u.swing=Math.max(0,(u.swing||0)-dt);
   if(u.k==='pri')u.faith=Math.max(0,u.faith-dt);
