@@ -76,14 +76,22 @@ const newCode=()=>Array.from({length:4},()=>CODE_CH[Math.random()*CODE_CH.length
 function myDevice(){let t='';try{t=localStorage.getItem('bog-device');if(!t){t=Math.random().toString(36).slice(2,12);localStorage.setItem('bog-device',t)}}catch(e){t=t||Math.random().toString(36).slice(2,12)}return t}
 const vchan=send=>({readyState:'open',bufferedAmount:0,send,onopen:null,onmessage:null,onclose:null,close(){}});
 const inviteLink=()=>location.origin+location.pathname+'#'+NET.room;
-function hostOnline(){hostStart();NET.online=true;NET.room=newCode();sysChat('Online room '+NET.room+' is opening…');relayHostConnect(0);showLobby()}
+function myGames(){try{return JSON.parse(localStorage.getItem('bog-mygames')||'[]').filter(g=>Date.now()-g.at<86400000)}catch(e){return[]}}
+function rememberGame(code,name){try{const l=myGames().filter(g=>g.code!==code);l.unshift({code,name:name||code,at:Date.now()});localStorage.setItem('bog-mygames',JSON.stringify(l.slice(0,6)))}catch(e){}}
+function hostOnline(){
+  hostStart();NET.online=true;NET.room=newCode();NET.gname='';NET.region='';NET.lastAct=Date.now();
+  NET.settings={...NET.settings,wanted:2,pub:'public',locked:false,ai:0};
+  sysChat('Opening your online game…');relayHostConnect(0);showLobby();
+}
 function relayHostConnect(tries){
-  let ws;try{ws=new WebSocket(relayBase()+'/room/'+NET.room+'?role=host&gid='+NET.gid)}catch(e){nlog('relay: '+e.message);return}
+  let ws;try{ws=new WebSocket(relayBase()+'/room/'+NET.room+'?role=host&gid='+NET.gid+'&device='+myDevice())}catch(e){nlog('relay: '+e.message);return}
   NET.ws=ws;
-  ws.onopen=()=>{NET.wsOk=true;nlog('online room '+NET.room+' open');renderRoom()};
+  ws.onopen=()=>{NET.wsOk=true;nlog('online room '+NET.room+' open');sendInfo(true);renderRoom()};
   ws.onmessage=e=>{const s=String(e.data);
     if(s[0]==='#'){let d;try{d=JSON.parse(s.slice(1))}catch(x){return}
       if(d.ev==='taken'){ws.onclose=null;NET.room=newCode();relayHostConnect(0);return}
+      if(d.ev==='name'){NET.gname=d.name;rememberGame(NET.room,d.name);renderRoom();lobbyChanged();return}
+      if(d.ev==='region'){NET.region=d.region;return}
       if(d.ev==='join'){onlineJoin(d);return}
       if(d.ev==='leave'){const p=NET.peers.find(q=>q.rid===d.id);if(p&&p.dc&&p.dc.onclose)p.dc.onclose();return}
       return}
@@ -92,14 +100,31 @@ function relayHostConnect(tries){
     setTimeout(()=>{if(NET.role==='host'&&NET.online&&NET.ws===ws)relayHostConnect(tries+1)},Math.min(8000,800*(tries+1)))};
   ws.onerror=()=>{};
 }
+// listing details for the public game list (sent on changes and every 30 s as a heartbeat)
+let infoT=0;
+function leadAge(){if(!G||!G.age)return'';let a=0;for(const t of G.tribes||[])if(!G.dead[t])a=Math.max(a,G.age[t]||0);return AGES[a]}
+function sendInfo(force){
+  if(NET.role!=='host'||!NET.online||!NET.ws||NET.ws.readyState!==1)return;
+  const now=Date.now();if(!force&&now-infoT<800)return;infoT=now;
+  const st=NET.settings,status=NET.phase==='game'?'playing':NET.phase==='paused'?'paused':'waiting';
+  try{NET.ws.send('!info|'+JSON.stringify({public:st.pub!=='private',wanted:st.wanted||2,bots:st.ai||0,size:st.size,diff:st.diff,status,
+    minutes:status==='waiting'||!G?0:Math.floor(G.t/60),age:status==='waiting'?'':leadAge(),host:NET.name,locked:!!st.locked,extra:{}}))}catch(e){}
+}
+setInterval(()=>{sendInfo(true);
+  // close a waiting room nobody has touched for 30 minutes
+  if(NET.role==='host'&&NET.online&&NET.phase==='lobby'&&Date.now()-(NET.lastAct||Date.now())>30*60*1000){closeOnline();msg('Your waiting room closed after 30 quiet minutes')}
+},30000);
+function closeOnline(){try{NET.ws&&NET.ws.readyState===1&&NET.ws.send('!close')}catch(e){}setTimeout(leaveMp,150)}
 function onlineJoin(d){
   let p=NET.peers.find(q=>!q.kicked&&q.device&&q.device===d.device);
+  const seats=(NET.settings.wanted||2)-1,taken=NET.peers.filter(q=>!q.kicked).length;
   if(p)p.rejoin=true;
-  else{const t=freeSlot();if(!t||NET.phase!=='lobby'){try{NET.ws.send('!kick|'+d.id)}catch(e){}return}
+  else{const t=freeSlot();const why=NET.phase!=='lobby'?'That game has already started.':NET.settings.locked?'The host has locked this game.':(!t||taken>=seats)?'That game is full.':'';
+    if(why){try{NET.ws.send(d.id+'|'+JSON.stringify({t:'refuse',why}));NET.ws.send('!kick|'+d.id)}catch(e){}return}
     p={tribe:t,name:d.name,connected:false,device:d.device};NET.peers.push(p)}
-  p.rid=d.id;p.gone=false;p.online=true;
+  p.rid=d.id;p.gone=false;p.online=true;NET.lastAct=Date.now();
   const ch=vchan(s=>{try{if(NET.ws&&NET.ws.readyState===1)NET.ws.send(p.rid+'|'+s)}catch(e){}});
-  wire(p,ch);ch.onopen();nlog((d.name||'A player')+' reached the room');lobbyChanged();
+  wire(p,ch);ch.onopen();nlog((d.name||'A player')+' reached the game');lobbyChanged();
 }
 function joinOnline(code){
   code=String(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
@@ -112,27 +137,93 @@ function joinOnline(code){
     ws.onmessage=e=>{const s=String(e.data);
       if(s[0]==='#'){let d;try{d=JSON.parse(s.slice(1))}catch(x){return}
         if(d.ev==='joined'){done=true;NET.hostGone=false;const hp=NET.hostPeer={tribe:'p',name:'the host',connected:false,seen:performance.now()};
-          const ch=vchan(x=>{try{if(ws.readyState===1)ws.send(x)}catch(e){}});wire(hp,ch);ch.onopen();nlog('joined room '+code);ok();return}
-        if(d.ev==='nohost'){fail('No game is open with the code '+code+'. Check the code with the host.');return}
-        if(d.ev==='full'){fail('That game already has 4 players.');return}
-        if(d.ev==='hostgone'){NET.hostGone=true;return}
+          const ch=vchan(x=>{try{if(ws.readyState===1)ws.send(x)}catch(e){}});wire(hp,ch);ch.onopen();nlog('joined game '+code);
+          const known=myGames().find(g=>g.code===code);rememberGame(code,known&&known.name);ok();if(d.hostAway)setTimeout(()=>guestAway(Date.now()+600000),50);return}
+        if(d.ev==='nohost'){fail('No game is open with the code '+code+'.');return}
+        if(d.ev==='full'){fail('That game is full.');return}
+        if(d.ev==='locked'){fail('The host has locked that game.');return}
+        if(d.ev==='hostgone'){NET.hostGone=true;if(NET.hostPeer)NET.hostPeer.connected=false;guestAway(d.until);return}
+        if(d.ev==='hostback'){NET.hostGone=false;const hp=NET.hostPeer;if(hp){hp.connected=true;hp.seen=performance.now();rawSend(hp,{t:'hello',name:NET.name,gid:NET.gid})}clearInterval(NET.awayT);return}
+        if(d.ev==='closed'){gameClosed(d.why==='host'?'The host closed the game.':'The host didn\'t come back within 10 minutes, so the game has ended.');return}
         return}
       const hp=NET.hostPeer;if(hp&&hp.dc&&hp.dc.onmessage)hp.dc.onmessage({data:s})};
-    ws.onclose=()=>{if(NET.ws!==ws)return;if(!done){fail("Couldn't reach the online server");return}const hp=NET.hostPeer;if(hp&&hp.dc&&hp.dc.onclose)hp.dc.onclose()};
+    ws.onclose=()=>{if(NET.ws!==ws)return;if(!done){fail("Couldn't reach the online server");return}if(NET.closedShown)return;const hp=NET.hostPeer;if(hp&&hp.dc&&hp.dc.onclose)hp.dc.onclose()};
     ws.onerror=()=>{};
     setTimeout(()=>{if(!done){try{ws.close()}catch(e){}fail("Couldn't reach the online server")}},10000);
   });
 }
+// the host's phone dropped: wait in a chat room with a countdown until it returns (or 10 minutes pass)
+function guestAway(until){
+  running=false;releaseWake();clearInterval(NET.awayT);
+  overlay(`<div id="lobby"><h1 style="font-size:26px">Host disconnected</h1><p id="awc" class="dd"></p>
+  <div class="chat"><div id="lc" class="log"></div><form id="cf" class="crow"><input id="ci" class="inp" maxlength="200" placeholder="Message" autocomplete="off"><button class="sm" type="submit">Send</button></form></div>
+  <div style="display:grid;gap:8px;margin-top:12px"><button class="big alt" id="lv">Leave game</button></div></div>`,true);
+  $('cf').onsubmit=e=>{e.preventDefault();const v=$('ci').value.trim();if(!v)return;$('ci').value='';NET.sendHost({t:'chat',text:v})};
+  $('lv').onclick=()=>leaveMp();renderChat();
+  const tick=()=>{const c=$('awc');if(!c){clearInterval(NET.awayT);return}const s=Math.max(0,Math.round((until-Date.now())/1000));c.textContent=`Waiting for the host to come back. The game ends in ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')} if they don't.`};
+  tick();NET.awayT=setInterval(tick,1000);
+}
+function gameClosed(text){
+  NET.closedShown=true;clearInterval(NET.awayT);running=false;releaseWake();
+  const w=NET.ws;NET.ws=null;try{w&&w.close()}catch(e){}
+  NET.role=null;NET.online=false;NET.peers=[];NET.hostPeer=null;NET.phase=null;ME='p';
+  overlay(`<h1 style="font-size:26px">Game over</h1><p>${esc(text)}</p><div style="display:grid;gap:8px;margin-top:14px"><button class="big" id="bk">Back to multiplayer</button></div>`,true);
+  $('bk').onclick=()=>{NET.closedShown=false;mpMenu()};
+}
 function renderRoom(){
   const box=$('pairbox');if(!box||!NET.online||NET.role!=='host'||NET.pairing)return;
-  const link=inviteLink();
-  box.innerHTML=`<div class="pair"><p class="lbl">Room code</p><p style="font-size:34px;font-weight:800;letter-spacing:.18em;margin:2px 0 6px;color:var(--gold)">${NET.room}</p>
-  <p class="dd">${NET.wsOk?'Friends open the game, tap Multiplayer and type this code, or scan or open the invite link.':'Connecting to the online server…'}</p>
-  <div class="qr" id="qr"></div><div class="row3">${navigator.share?'<button class="sm" id="shr">Share invite</button>':''}<button class="sm" id="cpy">Copy link</button></div></div>`;
+  const link=inviteLink(),st=NET.settings,priv=st.pub==='private';
+  box.innerHTML=`<div class="pair"><p class="lbl">Your game</p>
+  <div style="display:flex;align-items:center;gap:8px"><p style="flex:1;font-family:Cinzel,serif;font-size:28px;font-weight:900;margin:2px 0;color:var(--gold)">${esc(NET.gname||'…')}</p><button class="sm" id="rr" style="flex:none">Reroll</button></div>
+  <p class="dd">${!NET.wsOk?'Connecting to the online server…':priv?'Private: only people with the code or link can join.':'Public: listed for everyone'+(NET.region?' · '+esc(NET.region):'')+'.'} Code <b style="letter-spacing:.15em">${NET.room}</b></p>
+  <div class="row3">${navigator.share?'<button class="sm" id="shr">Share invite</button>':''}<button class="sm" id="cpy">Copy link</button><button class="sm" id="lk">${st.locked?'Unlock':'Lock'}</button></div>
+  <details style="margin-top:6px"><summary class="dd" style="cursor:pointer">QR code</summary><div class="qr" id="qr"></div></details></div>`;
   const q=$('qr');if(q&&window.qrcode){try{const g=qrcode(0,'M');g.addData(link);g.make();q.innerHTML=g.createSvgTag({cellSize:3,margin:2,scalable:true})}catch(e){}}
   $('cpy').onclick=()=>navigator.clipboard?.writeText(link).then(()=>msg('Invite link copied'),()=>msg(link));
-  $('shr')&&($('shr').onclick=()=>navigator.share({title:'Battle of Gotthard',text:'Join my Battle of Gotthard game! Room code '+NET.room,url:link}).catch(()=>{}));
+  $('shr')&&($('shr').onclick=()=>navigator.share({title:'Battle of Gotthard',text:'Join my Battle of Gotthard game "'+(NET.gname||NET.room)+'" (code '+NET.room+')',url:link}).catch(()=>{}));
+  $('rr').onclick=()=>{try{NET.ws.send('!reroll')}catch(e){}};
+  $('lk').onclick=()=>{st.locked=!st.locked;sysChat(st.locked?'The host locked the game: no new players can join.':'The host unlocked the game.');lobbyChanged();renderRoom()};
 }
+
+/* ---------- multiplayer screen: game list, quick join, lobby chat ---------- */
+function connectLobby(){
+  if(NET.lws&&NET.lws.readyState<2)return;
+  let ws;try{ws=new WebSocket(relayBase()+'/lobby?device='+myDevice()+'&name='+encodeURIComponent(myName()||'Player'))}catch(e){return}
+  NET.lws=ws;NET.games=NET.games||[];
+  ws.onmessage=e=>{let d;try{d=JSON.parse(e.data)}catch(x){return}
+    if(d.t==='list'){NET.games=d.games||[];renderGames()}
+    else if(d.t==='chatlog'){NET.lchat=d.log||[];renderLobbyChat()}
+    else if(d.t==='chat'){NET.lchat=(NET.lchat||[]).concat(d.m).slice(-50);renderLobbyChat()}
+    else if(d.t==='slow')msg('Slow down: one message every 3 seconds');
+    else if(d.t==='blocked')msg('That message was blocked');};
+  ws.onclose=()=>{if(NET.lws===ws){NET.lws=null;if($('gl'))setTimeout(connectLobby,3000)}};
+  ws.onerror=()=>{};
+}
+function closeLobby(){const w=NET.lws;NET.lws=null;try{w&&w.close()}catch(e){}}
+function gameRow(g,mine){
+  const playing=g.status!=='waiting',free=g.wanted-g.joined,canJoin=!playing&&free>0&&!g.locked;
+  const btn=mine?`<button class="sm" data-jn="${g.code}">Rejoin</button>`:canJoin?`<button class="sm" data-jn="${g.code}">Join</button>`:`<button class="sm" disabled>${playing?'Playing':g.locked?'Locked':'Full'}</button>`;
+  const bits=[`${g.joined}/${g.wanted} players`,g.bots?`${g.bots} computer${g.bots>1?'s':''}`:'',cap(g.size||''),cap(g.diff||''),playing?`${g.minutes} min · ${g.age||''} Age`:'Waiting'].filter(Boolean).join(' · ');
+  return `<div class="trow"><div><b>${esc(g.name)}</b>${g.locked?' 🔒':''}<small>${esc(g.host)}${g.region?' · '+esc(g.region):''}</small><small>${esc(bits)}</small></div>${btn}</div>`;
+}
+function renderGames(){
+  const el=$('gl');if(!el)return;
+  const mine=myGames(),list=NET.games||[],mineCodes=new Set(mine.map(g=>g.code));
+  const myRows=mine.map(m=>{const g=list.find(x=>x.code===m.code);return g?gameRow(g,true):`<div class="trow"><div><b>${esc(m.name)}</b><small>Your recent game · code ${m.code}</small></div><button class="sm" data-jn="${m.code}">Rejoin</button></div>`}).join('');
+  const others=list.filter(g=>!mineCodes.has(g.code));
+  el.innerHTML=(myRows?`<p class="lbl" style="max-width:none">Your games</p>${myRows}`:'')+
+    `<p class="lbl" style="max-width:none">Open games</p>`+(others.length?others.map(g=>gameRow(g,false)).join(''):`<p class="dd">No public games right now. Host one and friends can find it here.</p>`);
+  el.querySelectorAll('[data-jn]').forEach(b=>b.onclick=()=>joinFromList(b.dataset.jn,b));
+}
+function renderLobbyChat(){
+  const l=$('lcl');if(!l)return;l.innerHTML=(NET.lchat||[]).map(m=>`<p><b>${esc(m.from)}:</b> ${esc(m.text)}</p>`).join('')||'<p class="sys">Say hello to other players.</p>';l.scrollTop=1e6;
+}
+async function joinFromList(code,b){
+  saveName();if(b){b.disabled=true;b.textContent='…'}
+  try{await joinOnline(code);closeLobby();try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}NET.phase='lobby';showLobby()}
+  catch(e){NET.role=null;NET.online=false;msg(e.message);if(b){b.disabled=false;b.textContent='Join'}}
+}
+function saveName(){const i=$('nm');if(!i)return;NET.name=(i.value.trim()||'Player').slice(0,20);try{localStorage.setItem('bog-name',NET.name)}catch(e){}}
 
 /* ---------- host ---------- */
 function hostStart(){
@@ -169,7 +260,7 @@ function lobbyState(){
   return{t:'lobby',phase:NET.phase,gid:NET.gid,settings:NET.settings,chat:NET.chat.slice(-40),reason:NET.reason||'',cd:NET.cd,
     players:[{tribe:'p',name:NET.name,connected:true,ready:true,host:true},...NET.peers.filter(p=>!p.kicked).map(p=>({tribe:p.tribe,name:p.name||'New player',connected:!!p.connected,ready:!!p.ready,ever:!!p.everOn}))]};
 }
-function lobbyChanged(){if(NET.role!=='host')return;const s=lobbyState();NET.peers.forEach(p=>{if(p.connected)rawSend(p,{...s,you:p.tribe})});if(!$('ov').hidden&&$('lobby'))renderLobby(s)}
+function lobbyChanged(){if(NET.role!=='host')return;NET.lastAct=Date.now();sendInfo();const s=lobbyState();NET.peers.forEach(p=>{if(p.connected)rawSend(p,{...s,you:p.tribe})});if(!$('ov').hidden&&$('lobby'))renderLobby(s)}
 function sysChat(text){addChat('',text,null,true)}
 function addChat(from,text,tribe,sys){
   if(!text)return;const m={from,text,tribe,sys:!!sys};
@@ -221,7 +312,7 @@ function meta(){return{seed:G.seed,N:G.N,foes:G.foes,sea:G.sea,diff:G.diff,tribe
 function sendFrames(force){
   const cur=new Map();for(const e of G.ents)cur.set(e.id,JSON.stringify(ser(e)));
   const ch=[],rm=[];for(const [id,s] of cur)if(NET.last.get(id)!==s)ch.push(s);for(const id of NET.last.keys())if(!cur.has(id))rm.push(id);
-  const base={T:Math.round(G.t*100)/100,res:G.res,war:G.war,dead:G.dead,humans:G.humans,over:G.over||null,age:G.age,rel:G.rel,pend:G.pend,sat:G.sat,tpt:G.tpt,ev:NET.ev};
+  const base={T:Math.round(G.t*100)/100,res:G.res,war:G.war,dead:G.dead,humans:G.humans,over:G.over||null,age:G.age,rel:G.rel,pend:G.pend,sat:G.sat,tpt:G.tpt,relics:G.relics,magic:G.magic,ev:NET.ev};
   const full='{"t":"full","m":'+JSON.stringify(meta())+',"s":'+JSON.stringify({...base,ev:[]})+',"e":['+[...cur.values()].join(',')+']}';
   const delta='{"t":"s","s":'+JSON.stringify(base)+',"e":['+ch.join(',')+'],"rm":'+JSON.stringify(rm)+'}';
   for(const p of NET.peers){if(!p.connected)continue;if(p.needFull){p.needFull=false;rawSendStr(p,full)}else if(!force)rawSendStr(p,delta)}
@@ -256,6 +347,7 @@ async function joinAnswer(code){
 }
 function clientRecv(d){
   if(d.t==='ping')return;
+  if(d.t==='refuse'){gameClosed(d.why||'You could not join that game.');return}
   if(d.t==='lobby'){NET.lobby=d;if(d.you)ME=d.you;NET.phase=d.phase;NET.localChat=d.chat.slice();
     if(d.phase==='lobby'||d.phase==='paused'){running=false;releaseWake();showLobby()}else if(!$('ov').hidden&&$('lobby'))renderLobby(d);return}
   if(d.t==='chat'){NET.localChat.push(d.m);renderChat();return}
@@ -275,7 +367,7 @@ function loadFull(d){
   ui(true);drawMini();
 }
 function applySnap(s,list,rm){
-  G.t=Math.max(G.t,s.T);G.res=s.res;G.war=s.war;G.dead=s.dead;G.humans=s.humans;if(s.age)G.age=s.age;if(s.rel)G.rel=s.rel;if(s.pend)G.pend=s.pend;if(s.sat)G.sat=s.sat;if(s.tpt)G.tpt=s.tpt;
+  G.t=Math.max(G.t,s.T);G.res=s.res;G.war=s.war;G.dead=s.dead;G.humans=s.humans;if(s.age)G.age=s.age;if(s.rel)G.rel=s.rel;if(s.pend)G.pend=s.pend;if(s.sat)G.sat=s.sat;if(s.tpt)G.tpt=s.tpt;if(s.relics)G.relics=s.relics;if(s.magic)G.magic=s.magic;
   for(const raw of list){const o=typeof raw==='string'?JSON.parse(raw):raw;let e=M.get(o.id);
     if(!e){e={id:o.id,k:o.k,o:o.o,x:o.x,y:o.y,cmd:null,cd:0};G.ents.push(e);M.set(e.id,e);if(isB(e))gridDirty=true}
     e.o=o.o;e.nx=o.x;e.ny=o.y;e.hp=o.hp;e.mhp=o.mh||0;if(o.a!=null)e.amt=o.a;if(o.v!=null)e.v=o.v;
@@ -299,6 +391,7 @@ function clientStep(dt){
   for(const e of G.ents)if(e.nx!=null){e.x+=(e.nx-e.x)*k;e.y+=(e.ny-e.y)*k}
 }
 function hostLost(){
+  if(NET.online&&NET.hostGone&&$('awc'))return; // already waiting for the host in the chat room
   running=false;releaseWake();
   if(NET.online){
     overlay(`<h1 style="font-size:28px">Reconnecting…</h1><p id="rjm">Lost the connection to the game. Trying to get back in.</p>
@@ -313,6 +406,7 @@ function hostLost(){
   $('rj').onclick=()=>{NET.phase='join';showJoin(true)};$('lv').onclick=()=>leaveMp();
 }
 function leaveMp(){
+  clearInterval(NET.awayT);if(NET.role==='host'&&NET.online&&NET.ws&&NET.ws.readyState===1){try{NET.ws.send('!close')}catch(e){}}
   const w=NET.ws;NET.ws=null;NET.online=false;NET.wsOk=false;try{w&&w.close()}catch(e){}
   try{NET.hostPeer&&NET.hostPeer.pc&&NET.hostPeer.pc.close()}catch(e){}
   NET.peers.forEach(p=>{try{p.pc&&p.pc.close()}catch(e){}});
@@ -334,19 +428,22 @@ function myName(){try{return localStorage.getItem('bog-name')||''}catch(e){retur
 function mpMenu(prefill){
   if(!mpSupported()){msg('This browser cannot do multiplayer');return}
   if(relayBase()&&!prefill?.nearby){
-    overlay(`<h1 style="font-size:30px">Multiplayer</h1><p>Play with up to 3 friends, anywhere with internet.</p>
+    overlay(`<h1 style="font-size:30px">Multiplayer</h1>
     <p class="lbl">Your name</p><input id="nm" class="inp" maxlength="20" placeholder="Name" value="${esc(myName())}">
-    <div style="display:grid;gap:8px;margin:16px 0 8px"><button class="big" id="ho">Host online game</button>
-    <p class="lbl" style="margin:8px 0 0">Join with a room code</p><div class="crow"><input id="rc" class="inp" maxlength="6" placeholder="CODE" autocapitalize="characters" autocomplete="off" style="text-transform:uppercase;letter-spacing:.2em;font-weight:800" value="${esc(prefill?.code||'')}"><button class="sm" id="jo">Join</button></div>
-    <button class="big alt" id="nb" style="margin-top:8px">Nearby, no internet</button><button class="big alt" id="bk">Back</button></div>`,true);
-    const nm=()=>{NET.name=($('nm').value.trim()||'Player').slice(0,20);try{localStorage.setItem('bog-name',NET.name)}catch(e){}};
-    $('ho').onclick=()=>{nm();hostOnline()};
-    $('jo').onclick=async()=>{nm();const b=$('jo');b.disabled=true;b.textContent='…';
-      try{await joinOnline($('rc').value);try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}NET.phase='lobby';showLobby()}
-      catch(e){NET.role=null;NET.online=false;msg(e.message);b.disabled=false;b.textContent='Join'}};
+    <div class="row3" style="margin-top:12px"><button class="big" id="ho" style="flex:1;padding:0 10px">Host a game</button><button class="big alt" id="qj" style="flex:1;padding:0 10px">Quick join</button></div>
+    <div class="crow" style="margin-top:8px"><input id="rc" class="inp" maxlength="6" placeholder="CODE" autocapitalize="characters" autocomplete="off" style="text-transform:uppercase;letter-spacing:.2em;font-weight:800" value="${esc(prefill?.code||'')}"><button class="sm" id="jo">Join with code</button></div>
+    <div id="gl" style="margin-top:10px;text-align:left"><p class="dd">Loading games…</p></div>
+    <div class="chat"><p class="lbl" style="max-width:none">Lobby chat</p><div id="lcl" class="log" style="max-height:110px"></div><form id="lcf" class="crow"><input id="lci" class="inp" maxlength="140" placeholder="Message everyone" autocomplete="off"><button class="sm" type="submit">Send</button></form></div>
+    <div style="display:grid;gap:8px;margin-top:12px"><button class="big alt" id="nb">Nearby, no internet</button><button class="big alt" id="bk">Back</button></div>`,true);
+    connectLobby();renderGames();renderLobbyChat();
+    $('nm').onchange=saveName;
+    $('ho').onclick=()=>{saveName();closeLobby();hostOnline()};
+    $('qj').onclick=()=>{const open=(NET.games||[]).filter(g=>g.status==='waiting'&&!g.locked&&g.wanted>g.joined).sort((a,b)=>(b.wanted-b.joined)-(a.wanted-a.joined)||b.created-a.created);
+      if(!open.length){msg('No open games right now. Host one!');return}joinFromList(open[0].code,$('qj'))};
+    $('jo').onclick=()=>joinFromList($('rc').value,$('jo'));
     $('rc').onkeydown=e=>{if(e.key==='Enter')$('jo').click()};
-    $('nb').onclick=()=>{nm();mpMenu({nearby:1})};$('bk').onclick=()=>intro(false);
-    if(prefill?.code)setTimeout(()=>$('nm').focus(),50);
+    $('lcf').onsubmit=e=>{e.preventDefault();saveName();const v=$('lci').value.trim();if(!v||!NET.lws||NET.lws.readyState!==1)return;$('lci').value='';NET.lws.send(JSON.stringify({t:'chat',text:v,name:NET.name}))};
+    $('nb').onclick=()=>{saveName();closeLobby();mpMenu({nearby:1})};$('bk').onclick=()=>{closeLobby();intro(false)};
     return;
   }
   overlay(`<h1 style="font-size:30px">Multiplayer</h1><p>Play with up to 3 friends on the same Wi-Fi or hotspot. No internet needed.</p>
@@ -411,22 +508,23 @@ function renderLobby(s){
   if(!$('lobby'))return;const host=NET.role==='host',paused=s.phase==='paused';
   $('lt').textContent=paused?'Game paused':'Waiting room';
   $('lr').textContent=paused?(s.reason||'')+' Everyone taps Ready, then the host resumes.':host?(NET.online?'Share the room code. Up to 3 friends can join from anywhere.':'Add up to 3 players. Each one scans your code, then you scan theirs.'):'Waiting for the host to start the game.';
-  $('lp').innerHTML=(s.players||[]).map(p=>{const me=p.tribe===ME;const st=p.host?'Host':!p.connected?(p.ever?'Disconnected':'Pairing…'):paused?(p.ready?'Ready':'Not ready'):'Connected';
+  $('lp').innerHTML=(s.players||[]).map(p=>{const me=p.tribe===ME;const st=p.host?'Host':!p.connected?(p.ever?'Disconnected':'Pairing…'):(p.ready?'Ready':'Not ready');
     const peer=host&&NET.peers.find(q=>q.tribe===p.tribe&&!q.kicked);
     return `<div class="trow"><i style="background:${TEAM[p.tribe][0]}"></i><div><b>${esc(p.name)}${me?' (you)':''}</b><small>${TNAME[p.tribe]} · ${st}</small></div>
     ${peer&&!p.connected&&p.ever?`<button class="sm" data-rc="${p.tribe}">Reconnect</button>`:''}${peer?`<button class="sm warn" data-kk="${p.tribe}">Remove</button>`:''}</div>`}).join('');
   const st=s.settings||NET.settings,canAdd=host&&!paused&&NET.peers.filter(p=>!p.kicked).length<3;
-  $('ls').innerHTML=host&&paused?seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+'<p class="dd">'+cap(st.size)+' map</p>':host&&!paused?seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+seg2('size',['small','medium','large'],'Map size',st.size)+seg2('ai',[0,1,2,3].filter(n=>n<=3-NET.peers.filter(p=>!p.kicked).length),'Computer tribes',st.ai)
-    :`<p class="dd">${cap(st.diff)} · ${cap(st.size)} map · ${st.ai} computer tribe${st.ai===1?'':'s'}</p>`;
+  const onl=NET.online&&host&&!paused;
+  $('ls').innerHTML=onl?seg2('pub',['public','private'],'Listing',st.pub||'public')+seg2('wanted',[2,3,4],'Players wanted',st.wanted||2)+seg2('ai',[0,1,2,3].filter(n=>n<=4-(st.wanted||2)),'Computer tribes',st.ai)+seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+seg2('size',['small','medium','large'],'Map size',st.size):host&&paused?seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+'<p class="dd">'+cap(st.size)+' map</p>':host&&!paused?seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+seg2('size',['small','medium','large'],'Map size',st.size)+seg2('ai',[0,1,2,3].filter(n=>n<=3-NET.peers.filter(p=>!p.kicked).length),'Computer tribes',st.ai)
+    :`<p class="dd">${st.wanted?st.wanted+' players · ':''}${cap(st.diff)} · ${cap(st.size)} map · ${st.ai} computer tribe${st.ai===1?'':'s'}</p>`;
   const me=(s.players||[]).find(p=>p.tribe===ME);
   let acts='';
   if(host){if(canAdd)acts+=`<button class="big alt" id="add">${NET.online?'Pair a nearby phone instead':'Add a player'}</button>`;
     if(paused)acts+=`<button class="big" id="go2" ${NET.peers.every(p=>p.kicked||(p.connected&&p.ready))?'':'disabled'}>Resume game</button>`;
-    else acts+=`<button class="big" id="go2" ${NET.peers.some(p=>p.connected)?'':'disabled'}>Start game</button>`;}
-  else if(paused)acts+=`<button class="big" id="rdy">${me&&me.ready?'Ready ✓':"I'm ready"}</button>`;
+    else{const live=NET.peers.filter(p=>!p.kicked&&p.connected),ok=live.length&&live.every(p=>p.ready);acts+=`<button class="big" id="go2" ${ok?'':'disabled'}>${live.length&&!ok?'Waiting for everyone to be ready':'Start game'}</button>`}}
+  else acts+=`<button class="big" id="rdy">${me&&me.ready?'Ready ✓':"I'm ready"}</button>`;
   acts+='<button class="big alt" id="lv">Leave</button>';
   $('la').innerHTML=acts;
-  document.querySelectorAll('#ls .seg button').forEach(b=>b.onclick=()=>{const k=b.dataset.k;NET.settings[k]=k==='ai'?+b.dataset.v:b.dataset.v;if(k==='diff'&&NET.phase!=='lobby'&&G){G.diff=b.dataset.v;sysChat&&sysChat('Difficulty changed to '+cap(b.dataset.v))}lobbyChanged()});
+  document.querySelectorAll('#ls .seg button').forEach(b=>b.onclick=()=>{const k=b.dataset.k;NET.settings[k]=k==='ai'||k==='wanted'?+b.dataset.v:b.dataset.v;if(k==='wanted')NET.settings.ai=Math.min(NET.settings.ai,4-NET.settings.wanted);if(k==='pub')renderRoom();if(k==='diff'&&NET.phase!=='lobby'&&G){G.diff=b.dataset.v;sysChat&&sysChat('Difficulty changed to '+cap(b.dataset.v))}lobbyChanged()});
   document.querySelectorAll('[data-kk]').forEach(b=>b.onclick=()=>{if(b.dataset.sure){const p=NET.peers.find(q=>q.tribe===b.dataset.kk);if(p)kick(p)}else{b.dataset.sure=1;b.textContent='Tap to confirm'}});
   document.querySelectorAll('[data-rc]').forEach(b=>b.onclick=()=>{const p=NET.peers.find(q=>q.tribe===b.dataset.rc);if(p){p.rejoin=true;openPair(p)}});
   $('add')&&($('add').onclick=()=>{const t=freeSlot();if(!t)return;const p={tribe:t,name:'',connected:false};NET.peers.push(p);openPair(p)});
