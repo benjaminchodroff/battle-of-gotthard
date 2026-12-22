@@ -515,26 +515,55 @@ function advance(o){
   for(const t of G.tribes)tell(t,t===o?'Your tribe has entered the '+AGES[a]+' Age! Everything is 12% stronger.':'The '+TNAME[o]+' tribe has entered the '+AGES[a]+' Age.');
   sfx('chime',null,null,o);if(o===ME)ui(true);
 }
-function playOn(){
-  const t=G.tribes.filter(x=>x!==ME&&G.dead[x])[Math.floor(Math.random()*G.tribes.filter(x=>x!==ME&&G.dead[x]).length)];
-  if(!t)return false;
+// the age a newly settled tribe starts in: one behind the most advanced living tribe
+const leadAgeOf=()=>Math.max(0,...G.tribes.filter(x=>!G.dead[x]).map(x=>G.age[x]||0));
+function settleTribe(t){
   const b=G.bases[t],n=ST.tc.n;let cx=Math.round(b[0]/TS-n/2),cy=Math.round(b[1]/TS-n/2),spot=null;
   for(let r=0;r<=16&&!spot;r++)for(let dy=-r;dy<=r&&!spot;dy++)for(let dx=-r;dx<=r;dx++){if(Math.max(Math.abs(dx),Math.abs(dy))!==r)continue;if(validB('tc',cx+dx,cy+dy)){spot=[cx+dx,cy+dy];break}}
   if(!spot)return false;
-  delete G.dead[t];G.over=null;
-  G.age[t]=Math.max(0,(G.age[ME]||0)-1);
-  const a=G.age[t];G.res[t]={f:300+100*a,w:300+80*a,g:150+60*a};
+  const a=Math.max(0,leadAgeOf()-1);
+  delete G.dead[t];G.over=null;delete G.humans[t];
+  G.age[t]=a;G.res[t]={f:300+100*a,w:300+80*a,g:150+60*a};
   for(const u of G.tribes){delete G.war[wkey(t,u)];delete G.rel[wkey(t,u)]}
   G.pend=G.pend.filter(p=>p.a!==t&&p.b!==t);
   const tc=addB('tc',t,spot[0],spot[1],1);
   const f=frame(t);
   for(let i=0;i<5;i++){const [x,y]=L(f,36,(i-2)*10);add('vil',t,tc.x+(x-b[0])+(Math.random()-.5)*3,tc.y+(y-b[1])+(Math.random()-.5)*3)}
   for(let i=0;i<2+Math.floor(a/2);i++){const [x,y]=L(f,45,40+i*10);add('sol',t,tc.x+(x-b[0]),tc.y+(y-b[1]))}
-  G.ai[t]=aiEntry(t);G.ai[t].spawned=1;G.ai[t].warAt[ME]=G.t+DF().first*(1+Math.random()*.6);
-  rebuildGrid();bucketize();
+  G.ai[t]=aiEntry(t);G.ai[t].spawned=1;
+  for(const u of G.tribes)if(u!==t&&G.ai[u]&&G.ai[u].warAt)G.ai[u].warAt[t]=G.t+DF().first*(1+Math.random()*.6);
+  if(G.relics&&!G.relics.some(r=>r.o===t)&&typeof placeRelicFor==='function')placeRelicFor(t);
+  rebuildGrid();bucketize();M=new Map(G.ents.map(e=>[e.id,e]));
   G.ents.filter(e=>e.o===t&&e.k==='vil').forEach(v=>autoGather(v,'f'));
   for(const u of G.tribes)tell(u,'A new tribe, the '+TNAME[t]+', has settled the land. They are at peace with everyone for now.');
   return true;
+}
+function playOn(){
+  const dead=G.tribes.filter(x=>x!==ME&&G.dead[x]);
+  const t=dead[Math.floor(Math.random()*dead.length)];
+  return t?settleTribe(t):false;
+}
+// multiplayer: the host adds a computer tribe mid-game (up to 4 living tribes).
+// Uses a free colour and the free corner farthest from everyone, or resettles a fallen tribe.
+function addBotTribe(){
+  if(G.tribes.filter(x=>!G.dead[x]).length>=4)return false;
+  let t=['e1','e2','e3','p'].find(x=>!G.tribes.includes(x));
+  if(t){
+    const o=150,C=[[MW-o,MW-o],[o,o],[o,MW-o],[MW-o,o]],used=Object.values(G.bases);
+    G.bases[t]=C.slice().sort((a,b)=>Math.min(...used.map(u=>D(b[0],b[1],u[0],u[1])))-Math.min(...used.map(u=>D(a[0],a[1],u[0],u[1]))))[0];
+    G.tribes.push(t);G.foes=G.tribes.length-1;
+  }else{
+    const dead=G.tribes.filter(x=>G.dead[x]&&!(typeof NET!=='undefined'&&NET.peers&&NET.peers.some(p=>p.tribe===x&&!p.kicked)));
+    t=dead[0];if(!t)return false;
+  }
+  return settleTribe(t)?t:false;
+}
+// multiplayer: a computer takes over (or hands back) a human player's tribe
+function botTakeover(t,on){
+  if(!G.tribes.includes(t))return;
+  if(on){delete G.humans[t];if(!G.ai[t])G.ai[t]=aiEntry(t);G.ai[t].next=G.t+1;
+    for(const u of G.tribes)if(u!==t&&G.ai[u]&&G.ai[u].warAt&&G.ai[u].warAt[t]==null)G.ai[u].warAt[t]=G.t+DF().first;}
+  else{G.humans[t]=1;for(const e of G.ents)if(e.o===t&&isU(e)&&e.cmd&&e.cmd.t!=='gather'&&e.cmd.t!=='build')e.cmd=null}
 }
 function checkEnd(){
   if(G.over)return;

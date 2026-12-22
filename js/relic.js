@@ -8,7 +8,10 @@
 const RELIC_FIND=45,RELIC_TEMPLE=110,ZAP_CD=30,ZAP_RANGE=260;
 function placeRelics(){
   G.relics=[];G.magic={};G.relicHint={};
-  for(const t of G.tribes){
+  for(const t of G.tribes)placeRelicFor(t);
+}
+function placeRelicFor(t){
+  {
     const b=G.bases[t];
     for(let tries=0;tries<200;tries++){
       const a=Math.random()*6.283,r=185+Math.random()*80,x=b[0]+Math.cos(a)*r,y=b[1]+Math.sin(a)*r;
