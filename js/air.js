@@ -132,6 +132,10 @@ function airOp(o,op){
   }
   if(op.a==='tport'){
     if((G.age[o]||0)<10)return;if((G.tpt[o]||0)>G.t){tell(o,'Teleport is recharging');return}
+    // only onto one of your own finished teleporter pads (the one tapped, or the closest within reach of the tap)
+    const pad=G.ents.filter(e=>e.o===o&&e.k==='tele'&&e.done&&alive(e)&&edist({x:op.x,y:op.y},e)<45).sort((a,b)=>edist({x:op.x,y:op.y},a)-edist({x:op.x,y:op.y},b))[0];
+    if(!pad){tell(o,'Units can only teleport onto one of your teleporter pads');return}
+    op={...op,x:pad.x,y:pad.y+ST.tele.n*TS*.5+6};
     const us=(op.ids||[]).map(id=>M.get(id)).filter(u=>u&&u.o===o&&isU(u)&&!isShip(u)&&!isAir(u)&&!u.ride).slice(0,40);if(!us.length)return;
     us.forEach((u,i)=>{tpFx(u);const a=i*2.4,r=i?5+4*Math.sqrt(i):0;const t=nearFree(tileOf(op.x+Math.cos(a)*r),tileOf(op.y+Math.sin(a)*r),tileOf(op.x),tileOf(op.y),0,o);if(t){u.x=t[0]*TS+5;u.y=t[1]*TS+5;u.px=u.x;u.py=u.y}u.cmd=null;u.path=null;u.rt=null;tpFx(u)});
     G.tpt[o]=G.t+TPORT_CD;sfx('chime',null,null,o);return;

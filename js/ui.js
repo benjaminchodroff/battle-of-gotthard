@@ -66,7 +66,9 @@ function confirmWar(t,then){
 
 function tap(sx,sy){
   if(!G||G.over)return;
-  const [x,y]=unIso(sx,sy);
+  let [x,y]=unIso(sx,sy);
+  if(aim==='tport'){const pad=G.ents.filter(e=>e.o===ME&&e.k==='tele'&&e.done&&edist({x,y},e)<45).sort((a,b)=>edist({x,y},a)-edist({x,y},b))[0];
+    if(!pad){msg('Tap one of your teleporter pads');return}x=pad.x;y=pad.y}
   if(aim){const k=aim;aim=null;if(k==='beam')issue({a:'beam',x,y});else issue({a:k,ids:sel.slice(),x,y});ping(x,y,k==='beam'?'#ff5544':'#7fe0ff');ui(true);return}
   const hit=pick(sx,sy),su=selU(),L=[],O=(u,c)=>{if(c)L.push([u.id,c])};
   if(hit&&hit.o===ME){
@@ -242,7 +244,7 @@ function ui(force){
     h+=btn('dem:50','Demand',gd(TRIB),'main',UIC.hand)+btn('gift:50','Gift',gd(TRIB),'main'+(g>=TRIB?'':' no'),UIC.gift);
   }
   const own=ents.filter(e=>e.o===ME&&e.k!=='tc');
-  if(aim){txt=aim==='beam'?'Tap the target for the satellite beam':aim==='tport'?'Tap where to teleport the selected units':'Tap where the plane should drop them';h=btn('aimx','Cancel','','main',UIC.x);}
+  if(aim){txt=aim==='beam'?'Tap the target for the satellite beam':aim==='tport'?'Tap one of your teleporter pads to send the selected units there':'Tap where the plane should drop them';h=btn('aimx','Cancel','','main',UIC.x);}
   else
   if(delAsk&&delAsk===sel.join(',')&&own.length&&!placing){
     const n=own.length,what=n===1?ST[own[0].k].name.toLowerCase():n+' '+(new Set(own.map(e=>e.k)).size===1?ST[own[0].k].name.toLowerCase()+'s':'items');
@@ -257,7 +259,7 @@ function ui(force){
     if(!sel.length&&G.sat&&G.sat[ME]){const left=Math.ceil(G.sat[ME].next-G.t);h+=btn('beam','Beam',left>0?left+'s':'Ready','u'+(left>0?' no':''),UIC.sat)}
     const land=ents.filter(e=>e.o===ME&&isU(e)&&!isShip(e)&&!isAir(e));
     if(land.length&&G.ents.some(e=>e.o===ME&&e.k==='plane')&&G.ents.some(e=>e.o===ME&&e.k==='airport'&&e.done))h+=btn('airlift','Airlift','','u',iconImg('plane'));
-    if(land.length&&(G.age[ME]||0)>=10){const left=Math.ceil((G.tpt&&G.tpt[ME]||0)-G.t);h+=btn('tport','Teleport',left>0?left+'s':'','u'+(left>0?' no':''),UIC.tp)}
+    if(land.length&&(G.age[ME]||0)>=10){const left=Math.ceil((G.tpt&&G.tpt[ME]||0)-G.t),pads=G.ents.some(e=>e.o===ME&&e.k==='tele'&&e.done);h+=btn('tport','Teleport',!pads?'no pads':left>0?left+'s':'','u'+(left>0||!pads?' no':''),UIC.tp)}
     if(sel.length)h+=btn('clear','Clear','','u',UIC.x)+(own.length?btn('del','Delete','','u',UIC.trash):'');
   }
   $('itxt').textContent=txt;
@@ -295,7 +297,7 @@ $('btns').addEventListener('click',ev=>{
   else if(a==='del'){delAsk=sel.join(',')}
   else if(a==='beam'){if(G.sat[ME]&&G.t>=G.sat[ME].next){aim='beam';sel=[]}else msg('The satellite is recharging')}
   else if(a==='airlift'){aim='airlift'}
-  else if(a==='tport'){if((G.tpt[ME]||0)<=G.t)aim='tport';else msg('Teleport is recharging')}
+  else if(a==='tport'){if(!G.ents.some(e=>e.o===ME&&e.k==='tele'&&e.done))msg('Build a teleporter pad first');else if((G.tpt[ME]||0)<=G.t)aim='tport';else msg('Teleport is recharging')}
   else if(a==='aimx'){aim=null}
   else if(a==='delno'){delAsk=false}
   else if(a==='delyes'){const ids=sel.filter(id=>{const e=M.get(id);return e&&e.o===ME&&e.k!=='tc'});if(ids.length)issue({a:'del',ids});delAsk=false;sel=[]}
