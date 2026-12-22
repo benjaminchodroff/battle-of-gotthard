@@ -245,6 +245,7 @@ const relOf=(a,b)=>G.rel[wkey(a,b)]??50;
 function relAdd(a,b,v){G.rel[wkey(a,b)]=Math.max(0,Math.min(100,relOf(a,b)+v))}
 const mood=(a,b)=>atWar(a,b)?'At war':relOf(a,b)>=70?'Friendly':relOf(a,b)>=40?'Neutral':'Hostile';
 function strength(o){let s=1;for(const e of G.ents)if(e.o===o){if(e.k==='sol'||e.k==='gal')s+=1;else if(e.k==='pri')s+=.6;else if(e.k==='tower')s+=2;else if(e.k==='vil')s+=.15}return s*mult(o)}
+const TRIB=50;   // every tribute, demand and gift is 50 gold
 function aiAsk(a,b){const r=Math.max(.6,Math.min(2.5,strength(a)/strength(b)));return Math.max(30,Math.round((80+50*(G.age[a]||0))*r*(.8+Math.random()*.5)/10)*10)}
 const pendFor=(a,b)=>G.pend.find(p=>(p.a===a&&p.b===b)||(p.a===b&&p.b===a));
 function transfer(from,to,amt){amt=Math.min(amt,Math.floor(G.res[from].g));if(amt<=0)return 0;G.res[from].g-=amt;G.res[to].g+=amt;return amt}
@@ -252,13 +253,13 @@ function calmAI(a,b,s){if(G.ai[a])G.ai[a].warAt[b]=G.t+s*(1+Math.random()*.7)}
 function startWar(a,b){
   if(a===b||atWar(a,b)||G.dead[a]||G.dead[b]||pendFor(a,b))return;
   const id=G.pid++;
-  if(!human(a)&&human(b)){G.pend.push({id,kind:'ask',a,b,who:b,amt:aiAsk(a,b),until:G.t+12});sfx('horn',null,null,b);return}
+  if(!human(a)&&human(b)){G.pend.push({id,kind:'ask',a,b,who:b,amt:TRIB,until:G.t+12});sfx('horn',null,null,b);return}
   if(!human(b)){
     const gold=Math.floor(G.res[b].g),weak=strength(b)<strength(a)*.9;
-    const offer=(weak||Math.random()<.25)&&gold>=40?Math.min(Math.floor(gold*.6/10)*10,Math.round((60+40*(G.age[b]||0))/10)*10+Math.floor(Math.random()*5)*10):0;
+    const offer=(weak||Math.random()<.25)&&gold>=TRIB?TRIB:0;
     if(offer<=0){declare(a,b);return}
     if(human(a)){G.pend.push({id,kind:'offer',a,b,who:a,amt:offer,until:G.t+12});return}
-    if(offer>=aiAsk(a,b)*.6){transfer(b,a,offer);calmAI(a,b,240);relAdd(a,b,5);return}
+    if(Math.random()<.6){transfer(b,a,offer);calmAI(a,b,240);relAdd(a,b,5);return}
     declare(a,b);return;
   }
   G.pend.push({id,kind:'plea',a,b,who:b,until:G.t+12});sfx('horn',null,null,b);
@@ -284,7 +285,7 @@ function resolvePend(p,choice,amt){
 function answerPend(o,id,choice,amt){const p=G.pend.find(q=>q.id===id);if(!p||p.who!==o)return;G.pend=G.pend.filter(q=>q!==p);resolvePend(p,choice,amt|0)}
 function pendTick(){for(const p of G.pend.slice())if(G.t>=p.until){G.pend=G.pend.filter(q=>q!==p);resolvePend(p,'timeout')}}
 function makePeace(a,b){
-  delete G.war[wkey(a,b)];
+  delete G.war[wkey(a,b)];if(G.pg){delete G.pg[wkey(a,b)];delete G.pn[wkey(a,b)]}
   for(const e of G.ents)if((e.o===a||e.o===b)&&e.cmd&&e.cmd.t==='atk'){const T=M.get(e.cmd.id);if(T&&(T.o===a||T.o===b))e.cmd=null}
   calmAI(a,b,300);calmAI(b,a,300);
   for(const t of G.tribes)if(t!==a&&t!==b)tell(t,'The '+TNAME[a]+' and '+TNAME[b]+' tribes made peace.');
@@ -297,10 +298,20 @@ function demandTribute(a,b,amt){
   if(pays){transfer(b,a,amt);relAdd(a,b,-5);tell(a,'The '+TNAME[b]+' tribe paid '+amt+' gold'+(w?' and asked for peace. The war is over.':'.'));if(w)makePeace(a,b)}
   else{tell(a,'The '+TNAME[b]+' tribe refused to pay.');relAdd(a,b,-12);const A=G.ai[b];if(A&&!w)A.warAt[a]=Math.min(A.warAt[a]??1e9,G.t+60+Math.random()*120)}
 }
-function sendGift(a,b,amt){
-  const got=transfer(a,b,amt);if(!got){tell(a,'Not enough gold for that gift');return}
-  relAdd(a,b,Math.round(got/5));tell(a,'You sent '+got+' gold to the '+TNAME[b]+' tribe.');tell(b,'The '+TNAME[a]+' tribe sent you a gift of '+got+' gold.');
-  const A=G.ai[b];if(A&&!atWar(a,b))A.warAt[a]=(A.warAt[a]??G.t)+got*.8;
+function sendGift(a,b){
+  if(G.res[a].g<TRIB){tell(a,'A gift costs '+TRIB+' gold');return}
+  const got=transfer(a,b,TRIB),k=wkey(a,b);relAdd(a,b,10);
+  if(atWar(a,b)&&!human(b)){
+    // during a war, gifts add up: the rival takes each one, and stops fighting once it has received enough
+    G.pg=G.pg||{};G.pn=G.pn||{};
+    if(!G.pn[k])G.pn[k]=Math.max(TRIB,Math.min(400,Math.round(aiAsk(b,a)/TRIB)*TRIB));
+    G.pg[k]=(G.pg[k]||0)+got;
+    if(G.pg[k]>=G.pn[k]){tell(a,'The '+TNAME[b]+' tribe accepted your gifts and agreed to peace.');makePeace(a,b)}
+    else tell(a,'The '+TNAME[b]+' tribe took your '+got+' gold, but the war goes on. They want more.');
+    return;
+  }
+  tell(a,'You sent '+got+' gold to the '+TNAME[b]+' tribe.');tell(b,'The '+TNAME[a]+' tribe sent you a gift of '+got+' gold.');
+  const A=G.ai[b];if(A&&!atWar(a,b))A.warAt[a]=(A.warAt[a]??G.t)+60;
 }
 function defeat(o){
   if(G.dead[o])return;G.dead[o]=1;
