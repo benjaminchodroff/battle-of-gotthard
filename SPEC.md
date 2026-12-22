@@ -268,6 +268,13 @@ While the game is paused (gear menu or a dropped player), the host can:
 - If not, the game ends for everyone and the name is freed.
 - When the host chooses to leave, the game closes at once.
 
+#### Unused games are purged
+A multiplayer game that nobody has used for **60 minutes** is closed for everyone, removed from the list, and its name is freed. "Used" means any order given by a player, or any chat. Everyone in the game sees "This game was closed because nobody used it for 60 minutes".
+
+- The host's phone reports how long the game has been unused with every listing update.
+- The relay also keeps its own last-use time, from guest messages and those updates, and checks it with a timer. So a game is purged even if the host's phone stops reporting.
+- "Your games" on the multiplayer screen only shows games that are still listed, or that you played in the last 60 minutes.
+
 #### Protections
 - Rate limits.
 - One listed game per device.
