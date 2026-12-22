@@ -41,7 +41,7 @@ const TNAME={p:'Blue',e1:'Red',e2:'Purple',e3:'Orange'};
 const MMC={p:'#6fa8ff',e1:'#ff6a5c',e2:'#c99bff',e3:'#ffb15c'};
 const RESC={f:'#d9473b',w:'#8b5a2b',g:'#e8b53a'};
 const RN={f:'food',w:'wood',g:'gold'};
-const SIZES={small:64,medium:96,large:128};
+const SIZES={small:128,medium:160,large:192};
 const DIFF={
   easy:{ageGap:420,maxAge:6,towers:1,fish:2,cogs:1,gals:1,tick:3,vil:12,c0:2,cs:120,first:720,gap:180,minW:4,def:100,busy:.5,gm:.8,pri:1,temple:300,covert:0},
   normal:{ageGap:300,maxAge:8,towers:2,fish:3,cogs:2,gals:2,tick:2,vil:15,c0:3,cs:65,first:540,gap:140,minW:5,def:130,busy:.75,gm:.9,pri:2,temple:220,covert:1},
@@ -175,7 +175,11 @@ function newGame(){
     for(const w of woods)fv+=Math.max(0,.6-D(x,y,w[0],w[1])/110);
     if(fv>1.25||R()<.012)add('tree','n',x+(R()-.5)*5,y+(R()-.5)*5,{v:R()});
   }
-  rebuildGrid();bucketize();
+  // extra berry and gold patches spread across the land (bigger maps get more)
+  for(let q=0;q<Math.round(N*N/2600);q++){const x=40+R()*(MW-80),y=40+R()*(MW-80);if(ids.some(t=>D(x,y,G.bases[t][0],G.bases[t][1])<230))continue;
+    const k=R()<.55?'bush':'gold',n=k==='bush'?5:3,sp=k==='bush'?11:14;for(let i=0;i<n;i++)put(k,x+(i%3)*sp-sp,y+Math.floor(i/3)*sp)}
+  G.treeCap=Math.round(G.ents.filter(e=>e.k==='tree').length*1.08);G.growT=0;G.spawnT=60+R()*60;
+  rebuildGrid();bucketize();buildTreeGrid();
   G.ents.filter(e=>e.k==='vil').forEach(v=>autoGather(v,'f'));
   sel=[];placing=null;ghost=null;fx=[];arrows=[];pings=[];
   centerHome();
@@ -188,6 +192,35 @@ const half=e=>ST[e.k].n*TS/2;
 function edist(a,e){
   if(isB(e)){const h=half(e),dx=Math.max(Math.abs(a.x-e.x)-h,0),dy=Math.max(Math.abs(a.y-e.y)-h,0);return Math.hypot(dx,dy)}
   return D(a.x,a.y,e.x,e.y)-(ST[e.k].r||0);
+}
+/* ---------- living land: forests spread, berries and gold slowly reappear; forests slow walking ---------- */
+let TG=null;
+function buildTreeGrid(){TG=new Uint8Array(N*N);for(const e of G.ents)if(e.k==='tree'&&e.amt>0){const i=tileOf(e.y)*N+tileOf(e.x);if(TG[i]<255)TG[i]++}}
+function landFree(x,y,clear){
+  if(x<14||y<14||x>MW-14||y>MW-14)return false;const t=tileOf(y)*N+tileOf(x);if(tile[t]!==0||blk[t])return false;
+  for(const e of G.ents){if(Math.abs(e.x-x)>90||Math.abs(e.y-y)>90)continue;
+    if(isB(e)&&edist({x,y},e)<clear+10)return false;if(isR(e)&&D(x,y,e.x,e.y)<(e.k==='tree'?6:12))return false;if(isU(e)&&D(x,y,e.x,e.y)<8)return false}
+  return true}
+function growLand(dt){
+  if(!G.treeCap)G.treeCap=Math.round(G.ents.filter(e=>e.k==='tree').length*1.08);
+  G.growT=(G.growT||0)+dt;
+  if(G.growT>=8){G.growT=0;
+    const trees=G.ents.filter(e=>e.k==='tree'&&e.amt>0);
+    if(trees.length<G.treeCap)for(let q=0;q<Math.min(24,trees.length);q++){const t=trees[Math.random()*trees.length|0];if(Math.random()>.3)continue;
+      const a=Math.random()*6.28,r=8+Math.random()*7,x=t.x+Math.cos(a)*r,y=t.y+Math.sin(a)*r;if(landFree(x,y,14))add('tree','n',x,y,{v:Math.random(),amt:60})}
+    buildTreeGrid();
+  }
+  G.spawnT=(G.spawnT??90)-dt;
+  if(G.spawnT<=0){G.spawnT=50+Math.random()*70;
+    const nb=G.ents.filter(e=>e.k==='bush'&&e.amt>0).length,ng=G.ents.filter(e=>e.k==='gold'&&e.amt>0).length;
+    const k=ng<N*N/420&&(nb>N*N/170||Math.random()<.4)?'gold':nb<N*N/170?'bush':null;
+    for(let tries=0;k&&tries<30;tries++){const x=60+Math.random()*(MW-120),y=60+Math.random()*(MW-120);
+      if(G.tribes.some(t=>G.bases[t]&&D(x,y,G.bases[t][0],G.bases[t][1])<90))continue;
+      const n=k==='bush'?4+(Math.random()*3|0):2+(Math.random()*2|0),sp=k==='bush'?11:14,pts=[];
+      for(let i=0;i<n;i++)pts.push([x+(i%3)*sp-sp,y+Math.floor(i/3)*sp]);
+      if(!pts.every(([px,py])=>landFree(px,py,24)))continue;
+      pts.forEach(([px,py])=>add(k,'n',px,py));break}
+  }
 }
 function bucketize(){
   BW=Math.ceil(MW/CH);BK=Array.from({length:BW*BW},()=>[]);
@@ -387,7 +420,7 @@ function astar(x0,y0,x1,y1,nv,o){
     for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){
       if(!di&&!dj)continue;const ni=ci+di,nj=cj+dj;if(!free(ni,nj,nv,o))continue;
       if(di&&dj&&(!free(ci+di,cj,nv,o)||!free(ci,cj+dj,nv,o)))continue;
-      const n=nj*N+ni,g=gS[c]+(di&&dj?1.41:1);
+      const n=nj*N+ni,g=gS[c]+(di&&dj?1.41:1)*(!nv&&TG&&TG[n]?1.8:1);
       if(g<gS[n]){gS[n]=g;came[n]=c;push([g+h(n),n])}
     }
   }
@@ -412,7 +445,8 @@ function step(u,x,y,reach,dt){
       if(u.path.length){tx=u.path[0].x;ty=u.path[0].y;lim=1e9}
     }else u.path=null;
   }
-  const dx=tx-u.x,dy=ty-u.y,dd=Math.hypot(dx,dy)||1,s=Math.min(lim,ST[u.k].spd*dt),nx=u.x+dx/dd*s,ny=u.y+dy/dd*s;
+  const inWood=!nv&&TG&&TG[tileOf(u.y)*N+tileOf(u.x)];
+  const dx=tx-u.x,dy=ty-u.y,dd=Math.hypot(dx,dy)||1,s=Math.min(lim,ST[u.k].spd*(inWood?.55:1)*dt),nx=u.x+dx/dd*s,ny=u.y+dy/dd*s;
   const o2=u.o;
   if(!freeAt(u.x,u.y,nv,o2)||freeAt(nx,ny,nv,o2)){u.x=nx;u.y=ny}
   else if(freeAt(nx,u.y,nv,o2)&&Math.abs(dx)>.05)u.x+=Math.sign(dx)*s;
@@ -439,6 +473,7 @@ function spawnPos(b,k){
 function update(dt){
   G.t+=dt;
   if(gridDirty)rebuildGrid();
+  growLand(dt);
   bucketize();
   M=new Map(G.ents.map(e=>[e.id,e]));
   for(const e of G.ents.slice()){if(!alive(e))continue;if(isB(e))updB(e,dt);else if(isU(e))updU(e,dt)}
