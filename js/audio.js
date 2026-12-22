@@ -66,27 +66,96 @@ function battleTick(){
   AU.war*=.6;
 }
 /* ---------- home screen theme ----------
-   A pre-produced 34-second synthwave loop (112 BPM, A minor), stored as AAC split into small text chunks
-   under music/. It is decoded once and looped by the audio engine, so busy frames can't make it stutter. */
-const THEME_PARTS=8,THEME_LOOP=16*4*60/112;
-let themeBytes=null;
-function fetchTheme(){
-  if(themeBytes)return themeBytes;
-  themeBytes=Promise.all(Array.from({length:THEME_PARTS},(_,i)=>fetch('music/theme-'+i+'.b64').then(r=>{if(!r.ok)throw 0;return r.text()})))
-    .then(parts=>{const s=atob(parts.join('').replace(/\s/g,''));const u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u.buffer})
-    .catch(e=>{themeBytes=null;throw e});
-  return themeBytes;
+   A modern synthwave loop (112 BPM, A minor, 16 bars, ~34 s): supersaw pads pumping against a four-on-the-floor
+   kick, a plucked arpeggio with ping-pong echoes, a sub bass and a soaring lead. It is rendered once with an
+   OfflineAudioContext (no tap needed), saved in the browser cache, and then simply looped, so it can't stutter. */
+const THEME_VER='synth-2',THEME_LOOP=16*4*60/112;
+const TCH={Am:[57,60,64],F:[53,57,60],C:[48,52,55],G:[55,59,62],Em:[52,55,59],E:[52,56,59]};
+const TBARS=['Am','F','C','G','Am','F','C','G','F','G','Em','Am','F','G','E','E'];
+const TLEAD=[[5,0,76,3],[5,3,74,1],[5,4,72,2],[5,6,71,2],[5,8,72,4],[5,12,69,4],[6,0,69,2],[6,2,72,2],[6,4,77,4],[6,8,76,3],[6,11,72,1],[6,12,69,4],
+ [7,0,67,2],[7,2,72,2],[7,4,76,4],[7,8,79,3],[7,11,76,1],[7,12,74,4],[8,0,74,3],[8,3,71,1],[8,4,67,4],[8,8,71,2],[8,10,74,2],[8,12,76,4],
+ [9,0,81,4],[9,4,79,2],[9,6,77,2],[9,8,76,4],[9,12,72,4],[10,0,71,4],[10,4,74,2],[10,6,79,2],[10,8,77,4],[10,12,74,4],
+ [11,0,76,6],[11,6,79,2],[11,8,83,4],[11,12,81,2],[11,14,79,2],[12,0,81,8],[12,8,76,4],[12,12,72,4],
+ [13,0,69,2],[13,2,72,2],[13,4,77,2],[13,6,81,2],[13,8,79,4],[13,12,77,4],[14,0,79,2],[14,2,77,2],[14,4,74,4],[14,8,71,4],[14,12,74,4],
+ [15,0,76,4],[15,4,80,4],[15,8,83,4],[15,12,80,4],[16,0,76,12]];
+const mtof=m=>440*Math.pow(2,(m-69)/12);
+function renderTheme(sr){
+  const BEAT=60/112,BAR=4*BEAT,STEP=BEAT/4,LEN=THEME_LOOP,TAIL=3;
+  const oc=new OfflineAudioContext(2,Math.ceil((LEN+TAIL)*sr),sr);
+  const G_=v=>{const g=oc.createGain();g.gain.value=v;return g};
+  const master=G_(.9);master.connect(oc.destination);
+  // reverb
+  const ir=oc.createBuffer(2,Math.floor(sr*1.8),sr);for(let c=0;c<2;c++){const d=ir.getChannelData(c);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,2.6)*(i<sr*.01?i/(sr*.01):1)}
+  const rev=oc.createConvolver();rev.buffer=ir;const revOut=G_(.32);rev.connect(revOut).connect(master);const revIn=G_(1);revIn.connect(rev);
+  // sidechain gain (ducks on every kick)
+  const scPad=G_(1),scArp=G_(1),scBass=G_(1);
+  const pad=G_(1);pad.connect(scPad);scPad.connect(master);scPad.connect(G_(.45)).connect(revIn);
+  const arp=G_(1);arp.connect(scArp);scArp.connect(master);
+  const mkDelay=(t,fb,mix,pan)=>{const d=oc.createDelay(2);d.delayTime.value=t;const f=G_(fb),m=G_(mix),lp=oc.createBiquadFilter();lp.type='lowpass';lp.frequency.value=3500;
+    d.connect(lp).connect(f).connect(d);lp.connect(m);const p=oc.createStereoPanner();p.pan.value=pan;m.connect(p).connect(master);p.connect(G_(.4)).connect(revIn);return d};
+  const dL=mkDelay(STEP*3,.38,.42,-.7),dR=mkDelay(STEP*4,.38,.42,.7);scArp.connect(dL);scArp.connect(dR);scArp.connect(G_(.2)).connect(revIn);
+  const lead=G_(1);lead.connect(master);const dLead=mkDelay(BEAT*.75,.3,.28,0);lead.connect(dLead);lead.connect(G_(.5)).connect(revIn);
+  const bass=G_(1);bass.connect(scBass);scBass.connect(master);
+  const drums=G_(1);drums.connect(master);drums.connect(G_(.1)).connect(revIn);
+  const hats=oc.createStereoPanner();hats.pan.value=.25;hats.connect(master);
+  const nb=oc.createBuffer(1,sr*2,sr),nd=nb.getChannelData(0);for(let i=0;i<nd.length;i++)nd[i]=Math.random()*2-1;
+  const noise=(t,dur,type,f,q,peak,dec,out)=>{const s=oc.createBufferSource();s.buffer=nb;const fl=oc.createBiquadFilter();fl.type=type;fl.frequency.value=f;fl.Q.value=q;const g=oc.createGain();
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak,t+.002);g.gain.exponentialRampToValueAtTime(.0001,t+dec);s.connect(fl).connect(g).connect(out);s.start(t,Math.random());s.stop(t+dur)};
+  const osc=(type,f,t,end,dest,detune)=>{const o=oc.createOscillator();o.type=type;o.frequency.value=f;if(detune)o.detune.value=detune;o.connect(dest);o.start(t);o.stop(end);return o};
+  const env=(g,t,a,v,hold,r)=>{g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+a);g.gain.setValueAtTime(v,t+Math.max(a,hold));g.gain.linearRampToValueAtTime(0,t+Math.max(a,hold)+r)};
+  function supersaw(m,t,dur,v){const lp=oc.createBiquadFilter();lp.type='lowpass';lp.frequency.value=2300;lp.Q.value=.3;const g=G_(0);
+    const pl=oc.createStereoPanner(),pr=oc.createStereoPanner();pl.pan.value=-.6;pr.pan.value=.6;pl.connect(lp);pr.connect(lp);lp.connect(g).connect(pad);
+    [-12,-5,0,5,12].forEach((d,i)=>osc('sawtooth',mtof(m),t,t+dur+.7,i%2?pr:pl,d));env(g,t,.25,v,dur,.5)}
+  function pluck(m,t,v,dest){const lp=oc.createBiquadFilter();lp.type='lowpass';lp.Q.value=2;lp.frequency.setValueAtTime(4200,t);lp.frequency.exponentialRampToValueAtTime(900,t+.18);
+    const g=G_(0);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.003);g.gain.exponentialRampToValueAtTime(.0001,t+.32);lp.connect(g).connect(dest);
+    osc('square',mtof(m),t,t+.34,lp);osc('sawtooth',mtof(m),t,t+.34,lp,3)}
+  function leadNote(m,t,dur,v){const lp=oc.createBiquadFilter();lp.type='lowpass';lp.frequency.value=3200;const g=G_(0);lp.connect(g).connect(lead);
+    const vib=oc.createOscillator(),vg=G_(0);vib.frequency.value=5.3;vg.gain.setValueAtTime(0,t);vg.gain.linearRampToValueAtTime(mtof(m)*.0045,t+.4);vib.connect(vg);
+    const sq=G_(.35);sq.connect(lp);[osc('sawtooth',mtof(m),t,t+dur+.3,lp,-5),osc('sawtooth',mtof(m),t,t+dur+.3,lp,5),osc('square',mtof(m),t,t+dur+.3,sq)].forEach(o=>vg.connect(o.frequency));
+    vib.start(t);vib.stop(t+dur+.3);env(g,t,.012,v,dur,.18)}
+  function bassNote(m,t,dur,v){const g=G_(0);g.connect(bass);osc('sine',mtof(m),t,t+dur+.1,g);const lp=oc.createBiquadFilter();lp.type='lowpass';lp.frequency.value=600;const sg=G_(.4);lp.connect(sg).connect(g);osc('sawtooth',mtof(m),t,t+dur+.1,lp);env(g,t,.004,v,dur,.05)}
+  function kick(t,v){const o=oc.createOscillator(),g=G_(0);o.frequency.setValueAtTime(165,t);o.frequency.exponentialRampToValueAtTime(48,t+.09);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.002);g.gain.exponentialRampToValueAtTime(.0001,t+.42);
+    o.connect(g).connect(drums);o.start(t);o.stop(t+.45);noise(t,.02,'highpass',2000,.7,v*.25,.012,drums);
+    for(const sc of [[scPad,.32],[scArp,.6],[scBass,.55]]){const p=sc[0].gain;p.setValueAtTime(sc[1],t);p.linearRampToValueAtTime(1,t+.26)}}
+  function clap(t,v){for(const [o,dec] of [[0,.02],[.011,.02],[.022,.14]])noise(t+o,dec+.05,'bandpass',1800,.9,v,dec,drums)}
+  function hat(t,v,open){noise(t,open?.35:.07,'highpass',7500,.6,v,open?.12:.025,hats)}
+  function snare(t,v){noise(t,.22,'bandpass',2800,.6,v,.09,drums);const o=oc.createOscillator(),g=G_(0);o.frequency.value=190;g.gain.setValueAtTime(v*.5,t);g.gain.exponentialRampToValueAtTime(.0001,t+.08);o.connect(g).connect(drums);o.start(t);o.stop(t+.1)}
+  const arpPat=[0,1,2,3,2,1,2,3,0,1,2,3,4,3,2,1];
+  for(let b=0;b<16;b++){
+    const tb=b*BAR,ch=TCH[TBARS[b]],full=b>=8;
+    ch.forEach((m,i)=>supersaw(m+12,tb,BAR*.96,i?.045:.055));
+    const notes=[ch[0]+12,ch[1]+12,ch[2]+12,ch[0]+24,ch[1]+24];
+    for(let s=0;s<16;s++)pluck(notes[arpPat[s]],tb+s*STEP,s%4===0?.13:.09,arp);
+    let root=ch[0]>=52?ch[0]-12:ch[0];if(root>47)root-=12;
+    if(b<4)for(let q=0;q<4;q++)bassNote(root,tb+q*BEAT,BEAT*.85,.42);
+    else for(let e=0;e<8;e++)bassNote(root+(e===3||e===7?12:0),tb+e*2*STEP,STEP*1.7,.4);
+    for(let q=0;q<4;q++){if(b===15&&q===3)break;kick(tb+q*BEAT,.85);if(b>=4&&(q===1||q===3))clap(tb+q*BEAT,full?.5:.36)}
+    for(let s=0;s<16;s++){if(s%4===2)hat(tb+s*STEP,.2);else if(full&&s%2===1)hat(tb+s*STEP,.08)}
+    if(full&&b%2===1)hat(tb+14*STEP,.12,true);
+    if(b===15){kick(tb+12*STEP,.7);for(let s=12;s<16;s++)snare(tb+s*STEP,.22+.07*(s-12))}
+  }
+  for(const [bar,st,m,ln] of TLEAD)leadNote(m,(bar-1)*BAR+st*STEP,ln*STEP*.95,.11);
+  return oc.startRendering().then(buf=>{
+    // wrap the echo and reverb tail around to the start so the loop joins seamlessly
+    const L=Math.round(LEN*sr),out=new AudioBuffer({numberOfChannels:2,length:L,sampleRate:sr});
+    for(let c=0;c<2;c++){const src=buf.getChannelData(c),d=out.getChannelData(c);d.set(src.subarray(0,L));for(let i=L;i<src.length&&i-L<L;i++)d[i-L]+=src[i];
+      let pk=0;for(let i=0;i<L;i++)pk=Math.max(pk,Math.abs(d[i]));if(pk>.95)for(let i=0;i<L;i++)d[i]*=.95/pk}
+    return out});
 }
-setTimeout(()=>{fetchTheme().catch(()=>{})},200);   // download early; decoding waits for the first tap
+// keep the rendered loop in the browser cache (16-bit) so later launches start instantly
+const THEME_KEY='/__theme/'+THEME_VER;
+async function themeFromCache(){try{const c=await caches.open('gotthard-music');const r=await c.match(THEME_KEY);if(!r)return null;const ab=await r.arrayBuffer();const h=new Uint32Array(ab,0,2),sr=h[0],n=h[1],pcm=new Int16Array(ab,8,n*2);
+  const buf=new AudioBuffer({numberOfChannels:2,length:n,sampleRate:sr}),L=buf.getChannelData(0),R=buf.getChannelData(1);for(let i=0;i<n;i++){L[i]=pcm[2*i]/32767;R[i]=pcm[2*i+1]/32767}return buf}catch(e){return null}}
+async function themeToCache(buf){try{const n=buf.length,ab=new ArrayBuffer(8+n*4),h=new Uint32Array(ab,0,2),pcm=new Int16Array(ab,8,n*2),L=buf.getChannelData(0),R=buf.getChannelData(1);h[0]=buf.sampleRate;h[1]=n;
+  for(let i=0;i<n;i++){pcm[2*i]=Math.max(-1,Math.min(1,L[i]))*32767;pcm[2*i+1]=Math.max(-1,Math.min(1,R[i]))*32767}
+  const c=await caches.open('gotthard-music');await c.put(THEME_KEY,new Response(ab))}catch(e){}}
 function decodeTheme(){
   if(AU.themeP)return AU.themeP;
-  AU.themeP=fetchTheme().then(ab=>new Promise((ok,no)=>AU.ctx.decodeAudioData(ab.slice(0),ok,no))).then(buf=>{
-    // skip the encoder's silent lead-in so the loop joins without a gap
-    const d=buf.getChannelData(0);let off=0;for(let i=0;i<Math.min(d.length,16384);i++){if(Math.abs(d[i])>2e-4){off=i;break}}
-    AU.loopA=off/buf.sampleRate;AU.loopB=Math.min(buf.duration,AU.loopA+THEME_LOOP);AU.themeBuf=buf;return buf;
-  }).catch(e=>{AU.themeP=null;throw e});
+  AU.themeP=(async()=>{let buf=await themeFromCache();if(!buf){if(!window.OfflineAudioContext)throw 0;buf=await renderTheme(28000);themeToCache(buf)}AU.loopA=0;AU.loopB=buf.duration;AU.themeBuf=buf;return buf})()
+    .catch(e=>{AU.themeP=null;throw e});
   return AU.themeP;
 }
+setTimeout(()=>{if(OPT.music!==false)decodeTheme().catch(()=>{})},300);   // prepare during the title screen
 function musicStart(){
   if(!AU.ctx||OPT.music===false||AU.musicOn)return;
   AU.musicOn=true;
