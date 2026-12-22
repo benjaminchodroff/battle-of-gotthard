@@ -1,0 +1,16 @@
+{
+  // Battle of Gotthard multiplayer relay: one Durable Object per game room.
+  // Deploy with:  npx wrangler login   then   npx wrangler deploy
+  "name": "gotthard-relay",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  // SQLite-backed Durable Objects are what the Workers Free plan allows
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "vars": {
+    // web pages allowed to connect (comma separated). Add your own domain here if you move the game.
+    "ALLOWED_ORIGINS": "https://benjaminchodroff.github.io,http://localhost:8765,http://localhost:8766,http://127.0.0.1:8765"
+  }
+}
