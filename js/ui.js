@@ -53,8 +53,8 @@ function applyOp(o,op){
   else if(op.a==='egg'){if(String(op.code)==='2001'&&!G.dead[o]){const goal=9;if((G.age[o]||0)<goal){while((G.age[o]||0)<goal)advance(o);for(const t of G.tribes)if(t!==o)tell(t,'The '+TNAME[o]+' tribe leapt straight into the Space Age!')}}}
   else if(op.a==='del'){for(const id of (op.ids||[]).slice(0,400)){const e=M.get(id);if(e&&e.o===o&&e.k!=='tc'&&!isR(e)){e.hp=0;if(isB(e))gridDirty=true}}}
   else if(op.a==='answer')answerPend(o,op.id,op.choice,op.amt);
-  else if(op.a==='demand'){if(G.tribes.includes(op.t))demandTribute(o,op.t,Math.max(10,op.amt|0))}
-  else if(op.a==='gift'){if(G.tribes.includes(op.t))sendGift(o,op.t,Math.max(10,op.amt|0))}
+  else if(op.a==='demand'){if(G.tribes.includes(op.t))demandTribute(o,op.t,TRIB)}
+  else if(op.a==='gift'){if(G.tribes.includes(op.t))sendGift(o,op.t)}
 }
 function confirmWar(t,then){
   const was=running;if(!NET.role)running=false;
@@ -228,9 +228,9 @@ function ui(force){
     if(n.cog)txt+=' · tap your dock to start a trade route';
   }
   if(focusT&&!placing&&!ents.length){const t=focusT,g=Math.floor(R.g);
-    txt=TNAME[t]+' tribe · '+AGES[G.age[t]||0]+' Age · '+mood(ME,t)+(atWar(ME,t)?' · paying your demand ends the war':'');
+    txt=TNAME[t]+' tribe · '+AGES[G.age[t]||0]+' Age · '+mood(ME,t)+(atWar(ME,t)?' · gifts add up until they agree to peace':'');
     const gd=a=>`<b style="color:${RESC.g}">●</b>${a}`;
-    h+=btn('dem:100','Demand',gd(100),'main',UIC.hand)+btn('dem:300','Demand',gd(300),'main',UIC.hand)+btn('gift:50','Gift',gd(50),'main'+(g>=50?'':' no'),UIC.gift)+btn('gift:150','Gift',gd(150),'main'+(g>=150?'':' no'),UIC.gift);
+    h+=btn('dem:50','Demand',gd(TRIB),'main',UIC.hand)+btn('gift:50','Gift',gd(TRIB),'main'+(g>=TRIB?'':' no'),UIC.gift);
   }
   const own=ents.filter(e=>e.o===ME&&e.k!=='tc');
   if(aim){txt=aim==='beam'?'Tap the target for the satellite beam':aim==='tport'?'Tap where to teleport the selected units':'Tap where the plane should drop them';h=btn('aimx','Cancel','','main',UIC.x);}
@@ -264,7 +264,7 @@ function renderPrompts(){
     const B=(ch,label,amt,dis)=>`<button data-pid="${p.id}" data-ch="${ch}" data-amt="${amt||0}" ${dis?'disabled':''}>${label}</button>`;
     if(p.kind==='ask'){t=`The <b style="color:${TEAM[p.a][0]}">${n}</b> tribe is about to declare war! Pay <b>${p.amt} gold</b> to keep the peace?`;b=B('pay','Pay '+p.amt,0,g<p.amt)+B('no','Refuse')}
     else if(p.kind==='offer'){t=`The <b style="color:${TEAM[p.b][0]}">${m}</b> tribe offers <b>${p.amt} gold</b> to avoid war.`;b=B('accept','Accept')+B('no','Declare war')}
-    else if(p.kind==='plea'){t=`The <b style="color:${TEAM[p.a][0]}">${n}</b> tribe is about to declare war. Offer them tribute?`;b=[100,250,500].map(a=>B('offer',a+' gold',a,g<a)).join('')+B('no','No')}
+    else if(p.kind==='plea'){t=`The <b style="color:${TEAM[p.a][0]}">${n}</b> tribe is about to declare war. Offer them tribute?`;b=[TRIB].map(a=>B('offer',a+' gold',a,g<a)).join('')+B('no','No')}
     else if(p.kind==='demand'){t=`The <b style="color:${TEAM[p.a][0]}">${n}</b> tribe demands <b>${p.amt} gold</b>.`;b=B('pay','Pay',0,g<p.amt)+B('no','Refuse')}
     return `<div class="pr"><p>${t} <span class="left">${left}s</span></p><div class="prb">${b}</div></div>`}).join('');
 }
