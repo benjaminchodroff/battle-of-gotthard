@@ -243,7 +243,7 @@ function intro(resume){
 }
 function soloSetup(){
   overlay(`<h1 style="font-size:30px">Single player</h1>
-  ${seg('diff',['easy','normal','hard'],'Difficulty')}<p class="dd" id="dd"></p>${seg('size',['small','medium','large'],'Map size')}${seg('foes',[1,2,3],'Rival tribes')}<p class="dd" id="fd"></p>
+  ${seg('diff',['easy','normal','hard'],'Difficulty')}${seg('size',['small','medium','large'],'Map size')}${seg('foes',[1,2,3],'Rival tribes')}
   <details style="margin:10px 0"><summary class="lbl" style="cursor:pointer">How to play</summary><ul>
   <li><b>Drag</b> to look around, <b>pinch</b> to zoom, or tap the minimap.</li>
   <li><b>Tap</b> a unit to select it. <b>Hold, then drag</b> to box-select a group.</li>
@@ -252,9 +252,7 @@ function soloSetup(){
   <li>Medium and large maps have a <b>sea</b>: a <b>dock</b> builds fishing boats, trade cogs and fire galleys.</li>
   <li>Every tribe starts at <b>peace</b>. Use <b>Tribes</b> to declare war, demand tribute or send gifts.</li></ul></details>
   <div style="display:grid;gap:8px;margin-top:8px"><button class="big" id="go">Start battle</button><button class="big alt" id="bk">Back</button></div>`,true);
-  const DD={easy:'Relaxed rivals. They usually declare war after 10 to 17 minutes.',normal:'Steady rivals. War usually comes after 8 to 13 minutes.',hard:'Ruthless, efficient rivals. War usually comes after 6 to 10 minutes.'};
-  const refresh=()=>{document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-checked',String(OPT[b.dataset.k])===b.dataset.v));
-    $('dd').textContent=DD[OPT.diff];$('fd').textContent='Population limit '+[0,360,240,180][OPT.foes]+' per tribe. Rivals also fight each other.'};
+  const refresh=()=>{document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-checked',String(OPT[b.dataset.k])===b.dataset.v));};
   document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{OPT[b.dataset.k]=b.dataset.k==='foes'?+b.dataset.v:b.dataset.v;try{localStorage.setItem('bog-opt',JSON.stringify(OPT))}catch(e){}refresh()});refresh();
   $('go').onclick=()=>{startAudio();newGame();buildTerrain();M=new Map(G.ents.map(e=>[e.id,e]));hideOv();running=true;$('pause').textContent='Pause';ui(true);drawMini()};
   $('bk').onclick=()=>intro(false);
