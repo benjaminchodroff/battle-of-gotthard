@@ -219,8 +219,17 @@ There are two transports. Both are host-authoritative:
 - Lobby chat: 140 characters, one message every 3 seconds, a bad-word filter, and the last 50 messages kept.
 - **Nearby, no internet**: QR pairing.
 
+#### Player names
+Players don't type their names. Each player gets the name of a famous leader: a general, pharaoh, emperor or ruler from Greek, Roman, Egyptian, Chinese, Japanese, Indian, European and other history. Examples include Leonidas, Scipio, Ramesses, Zhuge Liang, Tokugawa, Ashoka, Charlemagne and Hannibal; the full list has 121 names.
+
+- **Unique online.** The relay keeps every name unique. If a name is taken, the next player gets it with a Roman numeral, such as Hannibal II or Hannibal III.
+- **Kept.** A phone keeps its name between visits. A name is held for 14 days after it was last used.
+- **New name.** The **New name** button rotates to the next leader in the list.
+- **Locked after acting.** For 10 minutes after a player chats, hosts or joins, the name can't be changed, so nobody can say something and then hide under a new name. The game says how many minutes are left.
+- **Offline.** In nearby play, names are picked on the phone itself.
+
 #### Game names
-Names are random ancient kingdom names, such as Mycenae, Lagash, Punt or Champa, never typed by players. They are unique, and the host can tap **Reroll**.
+Game names are random ancient kingdom names, such as Mycenae, Lagash, Punt or Champa, never typed by players. They are unique, and the host can tap **Reroll**.
 
 #### Listing
 Each listing shows:
@@ -308,3 +317,4 @@ Tap your own **Town Center 5 times quickly** (each tap within 0.9 s of the last)
 - **Pathfinding:** A* on the tile grid, with forests counted as more costly.
 - **Offline:** a service worker caches the game shell (network first). CI stamps a build id on every deploy.
 - **Local storage keys:** `bog-save-v1`, `bog-opt`, `bog-name`, `bog-device`, `bog-relay` and `bog-mygames`.
+- **Name list:** `js/names.js`, with a copy inside `relay/src/index.js`. Keep the two lists in step.
