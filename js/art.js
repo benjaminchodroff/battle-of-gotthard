@@ -15,8 +15,10 @@ function tileColor(i,j,nz,nz2){
 function buildTerrain(){
   const R=rng(G.seed+3),nz=noise2(G.seed+11),nz2=noise2(G.seed+29);
   const pad=60,W=2*MW*K+2*pad,H=MW*K+2*pad+30;
-  TSC=Math.min(1.5,Math.sqrt(12e6/(W*H)));
-  terr=document.createElement('canvas');terr.width=Math.round(W*TSC);terr.height=Math.round(H*TSC);
+  TSC=Math.min(1.5,Math.sqrt((IOS?6e6:12e6)/(W*H)));
+  // Reuse one terrain canvas: iPhones have a hard cap on total canvas memory, and old canvases from
+  // previous games aren't freed quickly, which can turn the whole map black.
+  if(!terr)terr=document.createElement('canvas');terr.width=0;terr.height=0;terr.width=Math.round(W*TSC);terr.height=Math.round(H*TSC);
   const c=terr.getContext('2d');c.setTransform(TSC,0,0,TSC,(MW*K+pad)*TSC,pad*TSC);
   const T=(x,y)=>iso(x,y);
   // map edge thickness
@@ -140,7 +142,7 @@ function makeIcon(k){
     else if(s.air){g.setTransform(2.1,0,0,2.1,S/2,S*.5+ALT*2.1);fake._hd=-.5;fake._sx=0;fake._sy=0;fake.nuke=k==='jet'?1:0;drawAir(fake)}
     else{g.setTransform(2.5,0,0,2.5,S/2,S*.86);drawU(fake)}
   }catch(e){}
-  ctx=old;return cnv.toDataURL();
+  ctx=old;const url=cnv.toDataURL();cnv.width=cnv.height=0;return url;
 }
 /* ================= render ================= */
 function draw(dt){
@@ -210,12 +212,17 @@ function fit(){
 new ResizeObserver(fit).observe($('stage'));
 
 let last=performance.now(),uiT=0;
+const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const ERRS=[];
+function logErr(e){console.error(e);const m=String(e&&e.message||e)+' @ '+String(e&&e.stack||'').split('\n')[1]?.trim();if(ERRS[ERRS.length-1]!==m){ERRS.push(m);if(ERRS.length>5)ERRS.shift()}}
+// If iOS drops the canvas (memory pressure), redraw the terrain when it comes back
+cv.addEventListener('contextrestored',()=>{try{if(G){buildTerrain();ui(true)}}catch(e){logErr(e)}});
 function loop(now){
   const dt=Math.min(.05,(now-last)/1000);last=now;
   if(G){
-    if(running&&!G.over){if(NET.role==='client')clientStep(dt);else update(dt);uiT+=dt;if(uiT>.25){uiT=0;ui();drawMini()}}
+    if(running&&!G.over){try{if(NET.role==='client')clientStep(dt);else update(dt)}catch(e){logErr(e)}uiT+=dt;if(uiT>.25){uiT=0;try{ui();drawMini()}catch(e){logErr(e)}}}
     try{netTick(dt)}catch(e){console.error(e)}
-    try{draw(running&&!G.over?dt:0)}catch(e){console.error(e)}
+    try{draw(running&&!G.over?dt:0)}catch(e){logErr(e)}
   }
   requestAnimationFrame(loop);
 }
@@ -232,7 +239,7 @@ function intro(resume){
   if(resume){
     overlay(`<h1>Battle of Gotthard</h1><p>Your battle is waiting where you left it.</p>
     <div style="display:grid;gap:8px;margin-top:16px"><button class="big" id="go">Resume battle</button><button class="big alt" id="menu">Main menu</button></div>`,true);
-    $('go').onclick=()=>{startAudio();hideOv();running=true;$('pause').textContent='Pause';ui(true);drawMini()};
+    $('go').onclick=()=>{startAudio();hideOv();running=true;ui(true);drawMini()};
     $('menu').onclick=()=>intro(false);return;
   }
   overlay(`<h1>Battle of Gotthard</h1><p>Build a village, raise an army, rise through the ages and outlast every rival tribe.</p>
@@ -254,7 +261,7 @@ function soloSetup(){
   <div style="display:grid;gap:8px;margin-top:8px"><button class="big" id="go">Start battle</button><button class="big alt" id="bk">Back</button></div>`,true);
   const refresh=()=>{document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-checked',String(OPT[b.dataset.k])===b.dataset.v));};
   document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{OPT[b.dataset.k]=b.dataset.k==='foes'?+b.dataset.v:b.dataset.v;try{localStorage.setItem('bog-opt',JSON.stringify(OPT))}catch(e){}refresh()});refresh();
-  $('go').onclick=()=>{startAudio();newGame();buildTerrain();M=new Map(G.ents.map(e=>[e.id,e]));hideOv();running=true;$('pause').textContent='Pause';ui(true);drawMini()};
+  $('go').onclick=()=>{startAudio();newGame();buildTerrain();M=new Map(G.ents.map(e=>[e.id,e]));hideOv();running=true;ui(true);drawMini()};
   $('bk').onclick=()=>intro(false);
 }
 function diplomacy(){
@@ -284,9 +291,12 @@ function pauseMenu(){
   if(NET.role==='host'){if(NET.phase==='game')pauseToLobby('The host called everyone back to the waiting room.');return}
   running=false;
   const tg=(id,on,label)=>`<button class="big alt tog" id="${id}" aria-pressed="${on}">${label}: ${on?'On':'Off'}</button>`;
-  overlay(`<h1 style="font-size:30px">Paused</h1><p>${cap(G.diff||'easy')} · ${cap(OPT.size)} map · ${Math.floor(G.t/60)}:${String(Math.floor(G.t%60)).padStart(2,'0')}</p>
+  overlay(`<h1 style="font-size:30px">Settings</h1><p>Game paused · ${cap(OPT.size)} map · ${Math.floor(G.t/60)}:${String(Math.floor(G.t%60)).padStart(2,'0')}</p>
+  ${seg('gdiff',['easy','normal','hard'],'Difficulty')}
   <div style="display:grid;gap:8px;margin:16px 0">${tg('snd',OPT.sound!==false,'Sound effects')}${tg('mus',OPT.music!==false,'Menu music')}</div>
+  ${ERRS.length?`<details><summary class="dd">Error report (${ERRS.length})</summary><pre class="dd" style="white-space:pre-wrap;font-size:11px">${ERRS.map(esc).join('\n')}</pre></details>`:''}
   <div style="display:flex;gap:8px;justify-content:center"><button class="big" id="res">Resume</button><button class="big alt" id="quit">Quit to menu</button></div>`,true);
+  document.querySelectorAll('.seg button[data-k="gdiff"]').forEach(b=>{b.setAttribute('aria-checked',String(b.dataset.v===(G.diff||'easy')));b.onclick=()=>{G.diff=b.dataset.v;OPT.diff=b.dataset.v;try{localStorage.setItem('bog-opt',JSON.stringify(OPT))}catch(e){}pauseMenu()}});
   $('snd').onclick=()=>{setSound(OPT.sound===false);pauseMenu()};
   $('mus').onclick=()=>{setMusic(OPT.music===false);pauseMenu()};
   $('res').onclick=()=>{hideOv();running=true};
