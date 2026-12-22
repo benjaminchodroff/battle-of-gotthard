@@ -253,6 +253,11 @@ The format leaves room for extra fields later.
 #### Ready check
 Every connected guest taps **Ready** before the host can start. The host may start before every seat is filled; empty seats are dropped.
 
+#### Computer tribes during a game
+While the game is paused (gear menu or a dropped player), the host can:
+- **Add a computer tribe**, while there are fewer than 4 living tribes. It takes a free colour and settles the empty corner farthest from everyone, or resettles a fallen tribe whose player has left. It starts one age behind the most advanced tribe with a matching stockpile, gets its own hidden relic, and is at peace with everyone at first.
+- **Let the computer take over** a disconnected player's tribe, with the "Computer takes over" button on that player's row. The game can then resume without them. If the player rejoins from the same phone, they get their tribe back from the computer.
+
 #### Joining rules
 - New players can join only in the waiting room.
 - After the game starts, only rejoin is possible: the same device reconnects to its own tribe.
