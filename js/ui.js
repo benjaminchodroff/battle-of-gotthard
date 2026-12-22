@@ -122,9 +122,11 @@ function suggestGhost(){
   if(!best){ghost=null;return}
   const [tx,ty]=best;ghost=placing==='fence'?{start:[tx,ty],tx,ty,tiles:[[tx,ty,true]],ok:true,hint:1}:{tx,ty,ok:canPay(ME,ST[placing].cost)};
 }
+// villagers sent to build are busy: drop them from the selection so the next tap starts fresh
+function busy(ids){if(ids.length){sel=sel.filter(id=>!ids.includes(id));msg(ids.length===1?'Villager is on the way to build':ids.length+' villagers are on the way to build')}ui(true)}
 function placeGhost(){
   if(!placing||!ghost||placing==='fence')return;
-  if(ghost.ok){const n=ST[placing].n;issue({a:'place',k:placing,tx:ghost.tx,ty:ghost.ty,vils:selU().filter(e=>e.k==='vil').map(e=>e.id)});ping((ghost.tx+n/2)*TS,(ghost.ty+n/2)*TS,'#fff');placing=null;ghost=null;ui(true)}
+  if(ghost.ok){const n=ST[placing].n,vs=selU().filter(e=>e.k==='vil').map(e=>e.id);issue({a:'place',k:placing,tx:ghost.tx,ty:ghost.ty,vils:vs});ping((ghost.tx+n/2)*TS,(ghost.ty+n/2)*TS,'#fff');placing=null;ghost=null;busy(vs)}
   else msg(canPay(ME,ST[placing].cost)?"Can't build there, try open ground":'Not enough resources');
 }
 function updGhost(cx,cy){const [sx,sy]=toIso(cx,cy),[x,y]=unIso(sx,sy),[tx,ty]=tileFor(placing,x,y);if(placing==='fence'){const st=ghost&&ghost.start||[tx,ty];let w=G.res[ME].w;const tiles=lineTiles(st,[tx,ty]).slice(0,40).map(([a,b])=>{const ok=validB('fence',a,b)&&w>=5;if(ok)w-=5;return[a,b,ok]});ghost={start:st,tx,ty,tiles,ok:tiles.some(t=>t[2])};return}
@@ -161,8 +163,8 @@ function endPtr(ev){
       const [a,b,c,d]=[Math.min(sbox.x0,sbox.x1),Math.max(sbox.x0,sbox.x1),Math.min(sbox.y0,sbox.y1),Math.max(sbox.y0,sbox.y1)];
       sel=G.ents.filter(e=>{if(e.o!==ME||!isU(e))return false;const [sx,sy]=iso(e.x,e.y);return sx>=a-4&&sx<=b+4&&sy-8>=c-8&&sy-8<=d+8}).map(e=>e.id);ui(true);
     }else if(gest.k==='place'&&ghost){
-      if(placing==='fence'){const t=ghost.tiles.filter(t=>t[2]).map(t=>[t[0],t[1]]);if(t.length){issue({a:'fence',tiles:t,vils:selU().filter(e=>e.k==='vil').map(e=>e.id)});placing=null;ghost=null}else msg("Can't build a fence there")}
-      else if(ghost.ok){const n=ST[placing].n;issue({a:'place',k:placing,tx:ghost.tx,ty:ghost.ty,vils:selU().filter(e=>e.k==='vil').map(e=>e.id)});ping((ghost.tx+n/2)*TS,(ghost.ty+n/2)*TS,'#fff');placing=null;ghost=null}
+      if(placing==='fence'){const t=ghost.tiles.filter(t=>t[2]).map(t=>[t[0],t[1]]);if(t.length){const vs=selU().filter(e=>e.k==='vil').map(e=>e.id);issue({a:'fence',tiles:t,vils:vs});placing=null;ghost=null;busy(vs)}else msg("Can't build a fence there")}
+      else if(ghost.ok){const n=ST[placing].n,vs=selU().filter(e=>e.k==='vil').map(e=>e.id);issue({a:'place',k:placing,tx:ghost.tx,ty:ghost.ty,vils:vs});ping((ghost.tx+n/2)*TS,(ghost.ty+n/2)*TS,'#fff');placing=null;ghost=null;busy(vs)}
       else msg(canPay(ME,ST[placing].cost)?"Can't build there, try open ground":'Not enough resources');
       ui(true);
     }
