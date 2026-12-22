@@ -23,6 +23,7 @@ const KINGDOMS = ["Akkad", "Sumer", "Elam", "Assyria", "Babylon", "Mitanni", "Ha
   "Macedon", "Epirus", "Etruria", "Dacia", "Thrace", "Colchis", "Bactria", "Sogdia", "Gandhara", "Magadha", "Kosala", "Shang", "Zhou",
   "Qin", "Goguryeo", "Silla", "Baekje", "Funan", "Champa", "Olmec", "Maya", "Zapotec", "Moche", "Nabataea", "Palmyra", "Edom", "Moab",
   "Ugarit", "Ebla", "Mari", "Kish", "Uruk", "Lagash", "Ur", "Nineveh", "Sheba", "Meroe", "Kerma", "Armenia", "Iberia", "Pontus", "Kanem"];
+const LEADERS = ["Leonidas","Pericles","Themistocles","Alexander","Philip","Miltiades","Epaminondas","Xenophon","Pyrrhus","Lysander","Alcibiades","Seleucus","Ptolemy","Caesar","Augustus","Trajan","Hadrian","Scipio","Agrippa","Marius","Sulla","Pompey","Aurelius","Constantine","Vespasian","Belisarius","Camillus","Cincinnatus","Justinian","Ramesses","Thutmose","Khufu","Narmer","Ahmose","Hatshepsut","Akhenaten","Seti","Sneferu","Djoser","Cleopatra","Tutankhamun","Amenhotep","Nefertiti","Qin Shi Huang","Sun Tzu","Cao Cao","Zhuge Liang","Yue Fei","Han Xin","Bai Qi","Wu Zetian","Taizong","Guan Yu","Li Jing","Kublai","Oda","Tokugawa","Toyotomi","Takeda","Uesugi","Minamoto","Shimazu","Honda","Sanada","Kusunoki","Mori","Date","Ashoka","Chandragupta","Shivaji","Porus","Harsha","Rajendra","Pulakeshin","Bindusara","Samudragupta","Lakshmibai","Prithviraj","Rajaraja","Charlemagne","Napoleon","Wellington","Nelson","Bismarck","Frederick","Gustavus","Richelieu","Wallace","Barbarossa","Suvorov","Kutuzov","Sobieski","Hunyadi","El Cid","Charles Martel","Joan of Arc","Alfred","Hannibal","Hammurabi","Sargon","Cyrus","Darius","Xerxes","Attila","Genghis","Saladin","Tamerlane","Shaka","Montezuma","Pachacuti","Sundiata","Mansa Musa","Menelik","Tomyris","Boudica","Nebuchadnezzar","Ashurbanipal","Vercingetorix","Arminius","Spartacus","Zenobia"];
 const ROMAN = ["", " II", " III", " IV", " V", " VI", " VII", " VIII", " IX", " X"];
 const MIDDLE_EAST = new Set(["AE", "SA", "QA", "KW", "BH", "OM", "YE", "JO", "IL", "PS", "LB", "SY", "IQ", "IR", "TR", "EG", "CY"]);
 const CONTINENT = { AF: "Africa", AS: "Asia", EU: "Europe", NA: "North America", SA: "South America", OC: "Oceania", AN: "Antarctica" };
@@ -228,6 +229,7 @@ export class Lobby extends DurableObject {
   async webSocketMessage(ws, msg) {
     if (typeof msg !== "string" || msg.length > 1000) return;
     let d; try { d = JSON.parse(msg); } catch { return; }
+    if (d.t === "name") { await this.playerName(ws, d); return; }
     if (d.t !== "chat") return;
     const a = ws.deserializeAttachment() || {};
     const now = Date.now();
@@ -235,7 +237,8 @@ export class Lobby extends DurableObject {
     const text = clean(d.text, 140).trim();
     if (!text) return;
     if (BAD.test(text)) { try { ws.send(JSON.stringify({ t: "blocked" })); } catch {} return; }
-    a.last = now; if (d.name) a.name = clean(d.name, 20) || a.name; ws.serializeAttachment(a);
+    a.last = now; ws.serializeAttachment(a);
+    { const names = (await this.ctx.storage.get("names")) || {}; const n = Object.keys(names).find((k) => names[k].device === a.device); if (n) { names[n].lock = now + 10 * 60 * 1000; await this.ctx.storage.put("names", names); } }
     const m = { from: a.name, text, at: now };
     const log = ((await this.ctx.storage.get("chat")) || []).concat(m).slice(-50);
     await this.ctx.storage.put("chat", log);
@@ -243,6 +246,48 @@ export class Lobby extends DurableObject {
     for (const s of this.ctx.getWebSockets()) { try { s.send(out); } catch {} }
   }
   async webSocketClose(ws) { try { ws.close(); } catch {} }
+
+  // ---- player names: a famous leader, unique on the server (Roman numerals on a clash) ----
+  // op "get": keep this phone's name (or the one it asks for, if it is a leader name), otherwise a random one
+  // op "next": rotate to the next leader in the list. Not allowed for 10 minutes after the player chats,
+  //   hosts or joins (op "lock"), so nobody can say something and then slip away under a new name.
+  async playerName(ws, d) {
+    const a = ws.deserializeAttachment() || {};
+    if (!a.device) return;
+    const now = Date.now(), KEEP = 14 * 86400000;
+    const names = (await this.ctx.storage.get("names")) || {};
+    for (const [n, x] of Object.entries(names)) if (now - x.at > KEEP) delete names[n];
+    const mine = Object.keys(names).find((n) => names[n].device === a.device);
+    const baseOf = (n) => String(n || "").replace(/ [IVXL]+$/, "");
+    const free = (n) => !names[n] || names[n].device === a.device;
+    const roman = (k) => { const t = [[10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]]; let s = ""; for (const [v, c] of t) while (k >= v) { s += c; k -= v; } return s; };
+    const uniq = (base) => { for (let k = 1; k < 40; k++) { const n = k === 1 ? base : base + " " + roman(k); if (free(n)) return n; } return null; };
+    let name = null;
+    const LOCK = 10 * 60 * 1000, mineRec = mine && names[mine];
+    if (d.op === "lock") { if (mineRec) { mineRec.lock = now + LOCK; await this.ctx.storage.put("names", names); } return; }
+    if (d.op === "next" && mineRec && (mineRec.lock || 0) > now) {
+      try { ws.send(JSON.stringify({ t: "yourname", name: mine, wait: Math.ceil((mineRec.lock - now) / 1000) })); } catch {}
+      return;
+    }
+    if (d.op === "next") {
+      const cur = baseOf(d.current || mine);
+      let i = LEADERS.indexOf(cur);
+      for (let step = 1; step <= LEADERS.length && !name; step++) name = uniq(LEADERS[(i + step + LEADERS.length) % LEADERS.length]);
+    } else {
+      const want = clean(d.current, 20);
+      if (mine && (!want || mine === want)) name = mine;
+      else if (want && LEADERS.includes(baseOf(want)) && free(want)) name = want;
+      else if (want && LEADERS.includes(baseOf(want))) name = uniq(baseOf(want));
+      else if (mine) name = mine;
+      else name = uniq(LEADERS[Math.floor(Math.random() * LEADERS.length)]);
+    }
+    if (!name) name = "Leader " + Math.floor(Math.random() * 9000 + 1000);
+    if (mine && mine !== name) delete names[mine];
+    names[name] = { device: a.device, at: now, lock: (mineRec && mineRec.lock) || 0 };
+    await this.ctx.storage.put("names", names);
+    a.name = name; ws.serializeAttachment(a);
+    try { ws.send(JSON.stringify({ t: "yourname", name })); } catch {}
+  }
 
   // ---- called by rooms ----
   async claimName(code, current) {
