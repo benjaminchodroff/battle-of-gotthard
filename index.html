@@ -8,8 +8,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Gotthard">
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
-<meta name="theme-color" content="#10231a">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#183424">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
@@ -19,11 +19,12 @@
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.4 "Nunito Sans",system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-#app{height:100dvh;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#app{height:100dvh;background:var(--panel);display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 button{font:inherit;color:inherit;cursor:pointer}
 </style>
 </head>
 <body>
+<div id="rot"><svg viewBox="0 0 24 24" width="64" height="64"><rect x="7" y="2" width="10" height="20" rx="2" fill="none" stroke="#e8b53a" stroke-width="1.8"/><circle cx="12" cy="18.5" r="1" fill="#e8b53a"/></svg><b style="font-size:18px">Turn your phone upright</b><span style="opacity:.75">Battle of Gotthard plays in portrait.</span></div>
 <div id="app">
 <style>
 #top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
@@ -95,6 +96,9 @@ button:disabled{opacity:.45}
 #guide .garrow{position:fixed;bottom:6px;left:50%;transform:translateX(-50%);font-size:34px;color:var(--gold);animation:gbob 1s ease-in-out infinite}
 @keyframes gbob{50%{transform:translate(-50%,8px)}}
 html,body,button,input,textarea{touch-action:manipulation}
+#rot{display:none;position:fixed;inset:0;z-index:99;background:var(--bg);color:var(--ink);align-items:center;justify-content:center;flex-direction:column;gap:12px;text-align:center;padding:24px}
+#rot svg{animation:rotp 1.6s ease-in-out infinite}@keyframes rotp{0%,30%{transform:rotate(90deg)}60%,100%{transform:rotate(0)}}
+@media (orientation:landscape) and (max-height:520px) and (pointer:coarse){#rot{display:flex}#app{visibility:hidden}}
 #btns button.u{max-width:20%}#btns button.warn{background:#7a2a22;border-color:#b04a3c}
 .menu #top>*{visibility:hidden}
 .big:focus-visible,#panel button:focus-visible{outline:3px solid #fff;outline-offset:2px}

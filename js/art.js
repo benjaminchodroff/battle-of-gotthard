@@ -217,6 +217,16 @@ const ERRS=[];
 function logErr(e){console.error(e);const m=String(e&&e.message||e)+' @ '+String(e&&e.stack||'').split('\n')[1]?.trim();if(ERRS[ERRS.length-1]!==m){ERRS.push(m);if(ERRS.length>5)ERRS.shift()}}
 // If iOS drops the canvas (memory pressure), redraw the terrain when it comes back
 cv.addEventListener('contextrestored',()=>{try{if(G){buildTerrain();ui(true)}}catch(e){logErr(e)}});
+// Keep the game in portrait: lock where the browser allows it (installed Android app); elsewhere the
+// "turn your phone upright" screen covers the game, and a solo game pauses until the phone is upright again
+const landscape=()=>matchMedia('(orientation:landscape) and (max-height:520px) and (pointer:coarse)').matches;
+let rotPaused=false;
+function onRotate(){
+  if(landscape()){if(running&&G&&!G.over&&!NET.role){running=false;rotPaused=true}}
+  else{if(rotPaused){rotPaused=false;if($('ov').hidden)running=true}setTimeout(()=>{try{fit();ui(true)}catch(e){}},120)}
+}
+addEventListener('resize',onRotate);screen.orientation&&screen.orientation.addEventListener&&screen.orientation.addEventListener('change',onRotate);
+document.addEventListener('pointerdown',()=>{try{screen.orientation&&screen.orientation.lock&&screen.orientation.lock('portrait').catch(()=>{})}catch(e){}},{once:true});
 function loop(now){
   const dt=Math.min(.05,(now-last)/1000);last=now;
   if(G){
