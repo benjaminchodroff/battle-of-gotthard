@@ -91,13 +91,13 @@ function extrasBy(x,y,h,hg,top,st,tc,b,c){
 
 /* ---------- buildings ---------- */
 function drawB(b){
-  if(AIRB[b.k])return AIRB[b.k](b);
+  if(AIRB[b.k]&&b.done)return AIRB[b.k](b);   // airports and teleporters show the usual scaffolding until finished
   const tc=TEAM[b.o],x=b.x,y=b.y,h=half(b)-1.5,prog=b.done?1:b.bp/ST[b.k].bt,ag=ageOf(b.o),st=AST[Math.min(10,ag)];
   const [sx,sy]=iso(x,y);
   if(b.k!=='fence')poly(corners(x+3,y+5,h+1),'rgba(0,0,0,.2)');
   if(!b.done){
     poly(corners(x,y,h+1),'#a08860');poly(corners(x,y,h),'#b59a6c');
-    const hg=({tc:26,barracks:16,temple:18,store:12,dock:6,tower:40,fence:8,school:20}[b.k]||10)*prog;
+    const hg=({tc:26,barracks:16,temple:18,store:12,dock:6,tower:40,fence:8,school:20,airport:14,tele:4}[b.k]||10)*prog;
     if(hg>1)box(x,y,h,hg,ag>=7?'#b9bec3':'#cdb183',ag>=7?'#979ca1':'#a88e63');
     const c=corners(x,y,h);for(const p of c)line(p[0],p[1],p[0],p[1]-30*Math.max(.4,prog),ag>=7?'#c9cdd1':'#d8c29a',1.2);
     ctx.strokeStyle='#d8c29a';ctx.lineWidth=.8;ctx.beginPath();for(let i=0;i<4;i++){const a=up(c[i],22*Math.max(.4,prog)),q=up(c[(i+1)%4],22*Math.max(.4,prog));ctx.moveTo(a[0],a[1]);ctx.lineTo(q[0],q[1])}ctx.stroke();
