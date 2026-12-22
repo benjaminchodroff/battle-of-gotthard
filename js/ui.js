@@ -21,7 +21,7 @@ function pick(sx,sy){
   const [wx,wy]=unIso(sx,sy);
   for(const e of G.ents){
     if(e.away)continue;const [ex,ey]=iso(e.x,e.y);if(Math.abs(ex-sx)>80||Math.abs(ey-sy)>90)continue;let t,d;
-    if(isU(e)){t=0;d=D(sx,sy,ex,ey-(isShip(e)?6:10));if(d>tol+(isShip(e)?8:0))continue}
+    if(isU(e)){t=0;d=D(sx,sy,ex,ey-(isAir(e)?ALT:isShip(e)?6:10));if(d>tol+(isShip(e)?8:0))continue}
     else if(isB(e)){const h=half(e);t=1;const hw=h*2*K,hh=ST[e.k].walk?h*K:h*K+40;
       const inFoot=Math.abs(wx-e.x)<h&&Math.abs(wy-e.y)<h;
       if(!inFoot&&!(Math.abs(sx-ex)<hw*.8&&sy<ey+h*K&&sy>ey-hh))continue;d=D(sx,sy,ex,ey)}
@@ -38,9 +38,10 @@ function ordList(L){if(L.length)issue({a:'ord',list:L})}
 const CMDS=new Set(['move','amove','atk','conv','gather','build','repair','trade','flee']);
 function applyOp(o,op){
   if(!G||G.over||!op)return;
-  if(op.a==='ord'){for(const [id,cmd] of op.list||[]){const u=M.get(id);if(!u||u.o!==o||!isU(u))continue;if(cmd&&!CMDS.has(cmd.t))continue;u.cmd=cmd;u.path=null;u.away=0}}
+  if(op.a==='ord'){for(const [id,cmd] of op.list||[]){const u=M.get(id);if(!u||u.o!==o||!isU(u)||u.ride||u.k==='plane')continue;if(cmd&&!CMDS.has(cmd.t))continue;u.cmd=cmd;u.path=null;u.rt=null;u.rtk=null;u.pass=null;if(!ST[u.k].air)u.away=0}}
   else if(op.a==='train'){const b=M.get(op.b);if(b&&b.o===o)train(b,false,op.k)}
-  else if(op.a==='place'){const b=placeB(op.k,o,op.tx,op.ty);
+  else if(op.a==='beam'||op.a==='tport'||op.a==='airlift')airOp(o,op);
+  else if(op.a==='place'){if(ST[op.k]&&ST[op.k].age&&(G.age[o]||0)<ST[op.k].age)return;const b=placeB(op.k,o,op.tx,op.ty);
     if(b){let vs=(op.vils||[]).map(id=>M.get(id)).filter(v=>v&&v.o===o&&v.k==='vil');if(!vs.length){const v=nearest(b,e=>e.o===o&&e.k==='vil');if(v)vs=[v]}vs.forEach(v=>v.cmd={t:'build',id:b.id})}
     else tell(o,"Can't build there");}
   else if(op.a==='fence'){let first=null,n=0;
@@ -66,6 +67,7 @@ function confirmWar(t,then){
 function tap(sx,sy){
   if(!G||G.over)return;
   const [x,y]=unIso(sx,sy);
+  if(aim){const k=aim;aim=null;if(k==='beam')issue({a:'beam',x,y});else issue({a:k,ids:sel.slice(),x,y});ping(x,y,k==='beam'?'#ff5544':'#7fe0ff');ui(true);return}
   const hit=pick(sx,sy),su=selU(),L=[],O=(u,c)=>{if(c)L.push([u.id,c])};
   if(hit&&hit.o===ME){
     const vs=su.filter(v=>v.k==='vil');
@@ -89,7 +91,7 @@ function tap(sx,sy){
     sel=[];focusT=null;ui(true);return;
   }
   if(hit&&hit.o!=='n'){
-    const pri=su.filter(u=>u.k==='pri'),fighters=su.filter(u=>isShip(hit)?u.k==='gal':(u.k==='sol'||u.k==='gal'||u.k==='vil'));
+    const pri=su.filter(u=>u.k==='pri'),fighters=su.filter(u=>isAir(hit)?u.k==='jet':isShip(hit)?(u.k==='gal'||u.k==='bomber'||u.k==='jet'):(u.k==='sol'||u.k==='gal'||u.k==='vil'||u.k==='bomber'||u.k==='jet'));
     pri.forEach(u=>O(u,isU(hit)?{t:'conv',id:hit.id}:{t:'move',x:hit.x+20,y:hit.y+20}));ordList(L);
     const F=[];fighters.forEach(u=>F.push([u.id,{t:'atk',id:hit.id}]));
     const go=()=>{ordList(F);ping(hit.x,hit.y,'#ff5544')};
@@ -167,7 +169,7 @@ function eggPrompt(){
   $('eggx').onclick=close;
 }
 /* ================= panel ================= */
-let lastHtml='',idleI=0,focusT=null,lastPr=null,delAsk=false;
+let aim=null,lastHtml='',idleI=0,focusT=null,lastPr=null,delAsk=false;
 function ui(force){
   if(!G)return;
   const R=G.res[ME]||{f:0,w:0,g:0};
@@ -190,6 +192,9 @@ function ui(force){
     if(one.done&&one.k==='school'){const a=(G.age[ME]||0)+1,busy=one.q.length;
       if(a<=MAXAGE)h+=btn('train:age',AGES[a],costHtml(ageCost(a)),'main'+(!busy&&canPay(ME,ageCost(a))?'':' no'),UIC.book);
       txt+=busy?' · studying the '+AGES[a]+' Age':a<=MAXAGE?' · study here to reach the next age':' · final age reached'}
+    else if(one.done&&one.k==='airport'){const ag=G.age[ME]||0;for(const k of ['plane','bomber','jet'])if(ag>=ST[k].age)h+=btn('train:'+k,SHORT[k]||ST[k].name,costHtml(ST[k].cost),'main'+(canPay(ME,ST[k].cost)?'':' no'),iconImg(k));
+      if(ag>=10&&!G.sat[ME])h+=btn('train:sat','Satellite',costHtml(SAT_COST),'main'+(canPay(ME,SAT_COST)&&!one.q.includes('sat')?'':' no'),UIC.sat);
+      txt+=(one.q.length?' · building '+one.q.length:'')+(ag<9?' · jets come in the Space Age':'')}
     else if(one.done&&TRAIN[one.k]){for(const k of TRAIN[one.k])h+=btn('train:'+k,SHORT[k]||ST[k].name,costHtml(ST[k].cost),'main'+(canPay(ME,ST[k].cost)?'':' no'),iconImg(k));txt+=(one.q.length?' · training '+one.q.length:'')+' · tap the map to set a rally point'}
     if(one.k==='farm')txt+=one.done?(farmFree(one)?' · no farmer':' · being farmed'):'';
   }else if(ents.length){
@@ -197,7 +202,8 @@ function ui(force){
     txt=Object.keys(n).filter(k=>n[k]).map(k=>n[k]+' '+ST[k].name.toLowerCase()+(n[k]>1?'s':'')).join(', ');
     if(one&&one.k==='pri'&&one.faith>0)txt+=' · resting before next conversion';
     if(n.vil)txt+=' · tap a damaged building to repair it';
-    if(n.vil)h+=bb('farm')+bb('store')+(G.sea?bb('dock'):'')+bb('fence')+'<i class="br"></i>'+bb('barracks')+bb('temple')+bb('tower')+bb('school');
+    const ag=G.age[ME]||0;
+    if(n.vil)h+=bb('farm')+bb('store')+(G.sea?bb('dock'):'')+bb('fence')+'<i class="br"></i>'+bb('barracks')+bb('temple')+bb('tower')+bb('school')+(ag>=8?'<i class="br"></i>'+bb('airport')+(ag>=10?bb('tele'):''):'');
     if(n.cog)txt+=' · tap your dock to start a trade route';
   }
   if(focusT&&!placing&&!ents.length){const t=focusT,g=Math.floor(R.g);
@@ -206,6 +212,8 @@ function ui(force){
     h+=btn('dem:100','Demand',gd(100),'main',UIC.hand)+btn('dem:300','Demand',gd(300),'main',UIC.hand)+btn('gift:50','Gift',gd(50),'main'+(g>=50?'':' no'),UIC.gift)+btn('gift:150','Gift',gd(150),'main'+(g>=150?'':' no'),UIC.gift);
   }
   const own=ents.filter(e=>e.o===ME&&e.k!=='tc');
+  if(aim){txt=aim==='beam'?'Tap the target for the satellite beam':aim==='tport'?'Tap where to teleport the selected units':'Tap where the plane should drop them';h=btn('aimx','Cancel','','main',UIC.x);}
+  else
   if(delAsk&&delAsk===sel.join(',')&&own.length&&!placing){
     const n=own.length,what=n===1?ST[own[0].k].name.toLowerCase():n+' '+(new Set(own.map(e=>e.k)).size===1?ST[own[0].k].name.toLowerCase()+'s':'items');
     txt='Delete '+(n===1?'this '+what:'these '+what)+'? This cannot be undone.';
@@ -216,6 +224,10 @@ function ui(force){
     if(!vilSel)h+=btn('army','Army','','u',UIC.swords)+btn('pris','Priests','','u',iconImg('pri'));
     h+=btn('idle','Idle','','u',iconImg('vil'));
     if(!sel.length)h+=btn('home','Home','','u',iconImg('tc'));
+    if(!sel.length&&G.sat&&G.sat[ME]){const left=Math.ceil(G.sat[ME].next-G.t);h+=btn('beam','Beam',left>0?left+'s':'Ready','u'+(left>0?' no':''),UIC.sat)}
+    const land=ents.filter(e=>e.o===ME&&isU(e)&&!isShip(e)&&!isAir(e));
+    if(land.length&&G.ents.some(e=>e.o===ME&&e.k==='plane')&&G.ents.some(e=>e.o===ME&&e.k==='airport'&&e.done))h+=btn('airlift','Airlift','','u',iconImg('plane'));
+    if(land.length&&(G.age[ME]||0)>=10){const left=Math.ceil((G.tpt&&G.tpt[ME]||0)-G.t);h+=btn('tport','Teleport',left>0?left+'s':'','u'+(left>0?' no':''),UIC.tp)}
     if(sel.length)h+=btn('clear','Clear','','u',UIC.x)+(own.length?btn('del','Delete','','u',UIC.trash):'');
   }
   $('itxt').textContent=txt;
@@ -250,6 +262,10 @@ $('btns').addEventListener('click',ev=>{
   else if(a==='army'){sel=G.ents.filter(e=>e.o===ME&&e.k==='sol').map(e=>e.id);focusT=null;if(!sel.length)msg('No soldiers yet')}
   else if(a==='pris'){sel=G.ents.filter(e=>e.o===ME&&e.k==='pri').map(e=>e.id);focusT=null;if(!sel.length)msg('No priests yet. Train them at a temple.')}
   else if(a==='del'){delAsk=sel.join(',')}
+  else if(a==='beam'){if(G.sat[ME]&&G.t>=G.sat[ME].next){aim='beam';sel=[]}else msg('The satellite is recharging')}
+  else if(a==='airlift'){aim='airlift'}
+  else if(a==='tport'){if((G.tpt[ME]||0)<=G.t)aim='tport';else msg('Teleport is recharging')}
+  else if(a==='aimx'){aim=null}
   else if(a==='delno'){delAsk=false}
   else if(a==='delyes'){const ids=sel.filter(id=>{const e=M.get(id);return e&&e.o===ME&&e.k!=='tc'});if(ids.length)issue({a:'del',ids});delAsk=false;sel=[]}
   else if(a==='idle'){const idle=G.ents.filter(e=>e.o===ME&&e.k==='vil'&&!e.cmd);focusT=null;if(idle.length){sel=idle.map(v=>v.id);centerOn(idle[idleI++%idle.length]);msg(idle.length+' idle villager'+(idle.length>1?'s':'')+' selected')}else msg('No idle villagers')}
