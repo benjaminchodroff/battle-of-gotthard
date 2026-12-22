@@ -219,7 +219,7 @@ function ui(force){
     else if(one.done&&TRAIN[one.k]){for(const k of TRAIN[one.k])h+=btn('train:'+k,SHORT[k]||ST[k].name,costHtml(ST[k].cost),'main'+(canPay(ME,ST[k].cost)?'':' no'),iconImg(k));txt+=(one.q.length?' · training '+one.q.length:'')+' · tap the map to set a rally point'}
     if(one.k==='farm')txt+=one.done?(farmFree(one)?' · no farmer':' · being farmed'):'';
   }else if(ents.length){
-    const n={vil:0,sol:0,pri:0,fish:0,cog:0,gal:0};ents.forEach(e=>n[e.k]++);
+    const n={vil:0,sol:0,pri:0,fish:0,cog:0,gal:0};ents.forEach(e=>n[e.k]=(n[e.k]||0)+1);
     txt=Object.keys(n).filter(k=>n[k]).map(k=>n[k]+' '+ST[k].name.toLowerCase()+(n[k]>1?'s':'')).join(', ');
     if(one&&one.k==='pri'&&one.faith>0)txt+=' · resting before next conversion';
     if(n.vil)txt+=' · tap a damaged building to repair it';

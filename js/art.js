@@ -145,6 +145,13 @@ function makeIcon(k){
   ctx=old;const url=cnv.toDataURL();cnv.width=cnv.height=0;return url;
 }
 /* ================= render ================= */
+const RINGS={
+  tower:e=>({atk:ST.tower.rng,sight:sightOf(e)}),
+  sol:e=>({atk:ST.sol.rng+ST.sol.r+4,sight:sightOf(e)}),
+  gal:e=>({atk:ST.gal.rng,sight:sightOf(e)}),
+  jet:e=>({atk:ST.jet.rng,sight:sightOf(e),hunt:500}),
+  bomber:e=>({atk:24,sight:sightOf(e),hunt:700}),
+};
 function draw(dt){
   ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#0b1710';ctx.fillRect(0,0,cv.width,cv.height);
   const z=cam.z;ctx.setTransform(dpr*z,0,0,dpr*z,dpr*(cw/2-cam.x*z),dpr*(ch/2-cam.y*z));
@@ -172,8 +179,16 @@ function draw(dt){
   for(const e of vis)if(!isR(e)&&!isAir(e))hpBar(e);
   for(const e of vis)if(isAir(e))drawAir(e);
   drawFog(ctx);
-  for(const e of vis)if(e.k==='tower'&&e.o===ME&&ss.has(e.id)&&e.done){const [sx,sy]=iso(e.x,e.y),rr=(r,c,dash)=>{ctx.strokeStyle=c;ctx.lineWidth=1.4;ctx.setLineDash(dash);ctx.beginPath();ctx.ellipse(sx,sy,r*K*1.414,r*K*.707,0,0,7);ctx.stroke();ctx.setLineDash([])};
-    rr(ST.tower.rng,'rgba(255,200,80,.9)',[]);ctx.fillStyle='rgba(255,200,80,.08)';ctx.beginPath();ctx.ellipse(sx,sy,ST.tower.rng*K*1.414,ST.tower.rng*K*.707,0,0,7);ctx.fill();rr(sightOf(e),'rgba(120,200,255,.7)',[6,5])}
+  // range rings for selected fighters: gold = how far it hits, dashed blue = how far it sees,
+  // dotted orange = how far bombers and jets go hunting on their own
+  {const pick=vis.filter(e=>e.o===ME&&ss.has(e.id)&&RINGS[e.k]&&(!isB(e)||e.done));if(pick.length){
+    const many=pick.length>6;
+    const ring=(sx,sy,r,c,dash,fill)=>{ctx.strokeStyle=c;ctx.lineWidth=many?1:1.4;ctx.setLineDash(dash);ctx.beginPath();ctx.ellipse(sx,sy,r*K*1.414,r*K*.707,0,0,7);ctx.stroke();ctx.setLineDash([]);if(fill){ctx.fillStyle=fill;ctx.fill()}};
+    for(const e of pick){const [sx,sy]=iso(e.x,e.y),R=RINGS[e.k](e);
+      if(R.hunt)ring(sx,sy,R.hunt,'rgba(255,150,60,.55)',[2,5]);
+      if(R.sight&&!many)ring(sx,sy,R.sight,'rgba(120,200,255,.6)',[6,5]);
+      if(R.atk)ring(sx,sy,R.atk,'rgba(255,200,80,.9)',[],many?null:'rgba(255,200,80,.08)');}
+  }}
   arrows=arrows.filter(a=>(a.l-=dt)>0);
   for(const a of arrows){if(a.fire&&!(a.ag>=5)){const p=1-a.l/a.L,[x0,y0]=iso(a.x,a.y),[x1,y1]=iso(a.tx,a.ty),ax=x0+(x1-x0)*p,ay=y0-14+(y1-8-y0+14)*p-Math.sin(p*Math.PI)*16;circ(ax,ay,2.4,'rgba(255,120,30,.55)');circ(ax,ay,1.2,'#ffe08a');continue}
     if(a.ag>=9){const [x0,y0]=iso(a.x,a.y),[x1,y1]=iso(a.tx,a.ty),lift=a.hi?66:a.sh?14:12;ctx.globalAlpha=Math.min(1,a.l*4);line(x0,y0-lift,x1,y1-8,a.c||'#7fd3ff',1.6);ctx.globalAlpha=Math.min(1,a.l*2)*.4;line(x0,y0-lift,x1,y1-8,'#fff',3);ctx.globalAlpha=1;continue}
