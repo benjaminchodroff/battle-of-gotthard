@@ -418,8 +418,8 @@ function stepTo(u,T,range,dt){
   return step(u,T.x,T.y,range+ST[T.k].r,dt);
 }
 function spawnPos(b,k){
-  if(ST[k]&&ST[k].ship){const n=ST[b.k].n;let best=null,bd=1e9;for(let j=-2;j<=n+1;j++)for(let i=-2;i<=n+1;i++){const a=b.tx+i,c=b.ty+j;if(free(a,c,1)){const x=a*TS+5,y=c*TS+5,d=D(x,y,b.x,b.y);if(d<bd){bd=d;best=[x,y]}}}if(best)return best}
-  const h=half(b)+7,f=G.bases[b.o]?frame(b.o).v:[.7,.7],a0=Math.atan2(f[1],f[0]);
+  if(ST[k]&&ST[k].ship){const n=ST[b.k].n;let best=null,bd=1e9;for(let j=-2;j<=n+1;j++)for(let i=-2;i<=n+1;i++){const a=b.tx+i,c=b.ty+j;if(free(a,c,1)){const x=a*TS+5,y=c*TS+5,d=D(x,y,b.x,b.y)-.6*((x-b.x)+(y-b.y));if(d<bd){bd=d;best=[x,y]}}}if(best)return best}
+  const h=half(b)+7,a0=Math.PI/4;   // world (+x,+y) is straight down the screen: new units appear in front of the building, never hidden behind it
   for(let k=0;k<24;k++){const a=a0+(k%2?1:-1)*Math.ceil(k/2)*.45,x=b.x+Math.cos(a)*h*1.3,y=b.y+Math.sin(a)*h*1.3;if(freeAt(x,y))return[x+(Math.random()-.5)*8,y+(Math.random()-.5)*8]}
   return[b.x+h,b.y+h];
 }
