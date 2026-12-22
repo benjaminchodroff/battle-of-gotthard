@@ -154,6 +154,20 @@ The eleven ages are: Stone, Copper, Bronze, Iron, Writing, Enlightenment, Indust
   - They unload at the best nearby dock, weighing distance against crowding.
 - **Population cap:** 360 with one rival, 240 with two, 180 with three.
 
+### Town Center alarm
+When a Town Center is attacked, villagers are called home automatically to repair it, closest first. The call grows as its health falls:
+
+| Town Center health below | Villagers called |
+|---|---|
+| 95% | 5% |
+| 85% | 10% |
+| 70% | 20% |
+| 55% | 50% |
+| 40% | 75% |
+| 25% | 100% |
+
+At least one villager is always called. Repairs cost wood as usual. Once the Town Center is back above 97% and nothing has hit it for 8 seconds, every helper returns to the task it had before the alarm. A helper whose old target has gone finds a new resource of the same kind.
+
 ## 8. Diplomacy
 
 - Every pair of tribes is at peace or at war. The **Tribes** screen shows each rival with buttons to declare war or ask for peace.
