@@ -96,6 +96,7 @@ button:disabled{opacity:.45}
 #guide .garrow{position:fixed;bottom:6px;left:50%;transform:translateX(-50%);font-size:34px;color:var(--gold);animation:gbob 1s ease-in-out infinite}
 @keyframes gbob{50%{transform:translate(-50%,8px)}}
 html,body,button,input,textarea{touch-action:manipulation}
+.tap2{animation:tapp 1.6s ease-in-out infinite}@keyframes tapp{50%{opacity:.35}}
 #rot{display:none;position:fixed;inset:0;z-index:99;background:var(--bg);color:var(--ink);align-items:center;justify-content:center;flex-direction:column;gap:12px;text-align:center;padding:24px}
 #rot svg{animation:rotp 1.6s ease-in-out infinite}@keyframes rotp{0%,30%{transform:rotate(90deg)}60%,100%{transform:rotate(0)}}
 @media (orientation:landscape) and (max-height:520px) and (pointer:coarse){#rot{display:flex}#app{visibility:hidden}}

@@ -65,81 +65,38 @@ function battleTick(){
     for(const f of [1300,1900])tone(t,'triangle',f,0,.15,target*.25,lp);nz(t,.1,'bandpass',600,1,target*.6,lp)}
   AU.war*=.6;
 }
-/* ---------- home screen theme: a composed 16-bar march in D minor ---------- */
-const D4=293.66,nf=s=>D4*Math.pow(2,s/12);
-// melody: [semitones from D4 (null = rest), length in eighth notes]
-const THEME_MEL=[
- [0,2],[7,3],[5,1],[3,2], [8,4],[7,2],[5,2], [2,3],[3,1],[5,2],[10,2], [7,8],
- [0,2],[7,3],[5,1],[3,2], [12,4],[10,2],[8,2], [7,3],[5,1],[3,2],[2,2], [0,8],
- [3,2],[7,2],[10,4], [2,2],[5,2],[10,4], [12,3],[10,1],[8,2],[7,2], [5,6],[7,2],
- [8,2],[7,2],[5,2],[3,2], [5,2],[3,2],[2,2],[0,2], [2,4],[7,4], [7,4],[null,4]];
-// one chord per bar: [root, third, fifth] in semitones from D4
-const CHD={Dm:[0,3,7],Bb:[-4,0,3],C:[-2,2,5],A:[-5,-1,2],F:[-9,-5,-2],Gm:[-7,-4,0]};
-const THEME_BARS=['Dm','Bb','C','A','Dm','Bb','A','Dm','F','C','Gm','C','Bb','Gm','A','A'];
-/* The theme is rendered once, ahead of time, into an audio buffer (OfflineAudioContext) and then looped.
-   Scheduling notes live from a timer stuttered on phones whenever the game was busy drawing. */
-function renderTheme(sr){
-  const E=60/100/2,BARS=THEME_BARS.length,LEN=BARS*8*E,TAIL=2.5;
-  const oc=new OfflineAudioContext(2,Math.ceil((LEN+TAIL)*sr),sr);
-  const master=oc.createGain();master.gain.value=1.3;
-  // soft room reverb from a decaying noise impulse
-  const ir=oc.createBuffer(2,Math.floor(sr*1.6),sr);for(let ch=0;ch<2;ch++){const d=ir.getChannelData(ch);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,3)}
-  const rev=oc.createConvolver();rev.buffer=ir;const wet=oc.createGain();wet.gain.value=.28;
-  const dry=oc.createGain();dry.gain.value=.9;
-  dry.connect(master);dry.connect(rev);rev.connect(wet).connect(master);master.connect(oc.destination);
-  const nb=oc.createBuffer(1,sr,sr),nd=nb.getChannelData(0);for(let i=0;i<nd.length;i++)nd[i]=Math.random()*2-1;
-  const pan=(p)=>{const n=oc.createStereoPanner?oc.createStereoPanner():null;if(n){n.pan.value=p;n.connect(dry);return n}return dry};
-  const pL=pan(-.35),pR=pan(.35),pC=dry;
-  function adsr(g,t,a,v,dur,r){g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+a);g.gain.setValueAtTime(v,Math.max(t+a,t+dur-r*.3));g.gain.linearRampToValueAtTime(0,t+dur+r)}
-  function lead(t,f,dur){ // warm horn/flute: two soft oscillators, gentle vibrato after the attack
-    const g=oc.createGain(),lp=oc.createBiquadFilter();lp.type='lowpass';lp.frequency.value=1500;lp.Q.value=.4;
-    const o1=oc.createOscillator(),o2=oc.createOscillator(),vib=oc.createOscillator(),vg=oc.createGain();
-    o1.type='triangle';o2.type='sawtooth';o1.frequency.value=f;o2.frequency.value=f;o2.detune.value=4;
-    const g2=oc.createGain();g2.gain.value=.18;vib.frequency.value=5;vg.gain.setValueAtTime(0,t);vg.gain.linearRampToValueAtTime(f*.004,t+.35);
-    vib.connect(vg);vg.connect(o1.frequency);vg.connect(o2.frequency);o1.connect(lp);o2.connect(g2).connect(lp);lp.connect(g).connect(pC);
-    adsr(g,t,.06,.16,dur,.12);for(const o of [o1,o2,vib]){o.start(t);o.stop(t+dur+.3)}}
-  function pad(t,fs,dur){ // string pad holding the chord for the bar
-    for(const f of fs){const g=oc.createGain(),lp=oc.createBiquadFilter();lp.type='lowpass';lp.frequency.value=900;
-      for(const dt of [-6,6]){const o=oc.createOscillator();o.type='sawtooth';o.frequency.value=f;o.detune.value=dt;o.connect(lp);o.start(t);o.stop(t+dur+.8)}
-      lp.connect(g).connect(f<220?pL:pR);adsr(g,t,.35,.022,dur,.6)}}
-  function harp(t,f,v){const o=oc.createOscillator(),g=oc.createGain(),lp=oc.createBiquadFilter();o.type='triangle';o.frequency.value=f;lp.type='lowpass';lp.frequency.setValueAtTime(2600,t);lp.frequency.exponentialRampToValueAtTime(500,t+.5);
-    o.connect(lp).connect(g).connect(pR);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.004);g.gain.exponentialRampToValueAtTime(.0001,t+.9);o.start(t);o.stop(t+1)}
-  function bass(t,f,dur){const o=oc.createOscillator(),o2=oc.createOscillator(),g=oc.createGain();o.type='sine';o2.type='triangle';o.frequency.value=f;o2.frequency.value=f*2;const g2=oc.createGain();g2.gain.value=.25;
-    o.connect(g);o2.connect(g2).connect(g);g.connect(pL);adsr(g,t,.02,.2,dur,.12);o.start(t);o2.start(t);o.stop(t+dur+.2);o2.stop(t+dur+.2)}
-  function timp(t,v){const o=oc.createOscillator(),g=oc.createGain();o.type='sine';o.frequency.setValueAtTime(98,t);o.frequency.exponentialRampToValueAtTime(70,t+.5);o.connect(g).connect(pC);
-    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.01);g.gain.exponentialRampToValueAtTime(.0001,t+.9);o.start(t);o.stop(t+1)}
-  function brush(t,v){const s=oc.createBufferSource();s.buffer=nb;const f=oc.createBiquadFilter();f.type='bandpass';f.frequency.value=5000;f.Q.value=.6;const g=oc.createGain();
-    s.connect(f).connect(g).connect(pR);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.003);g.gain.exponentialRampToValueAtTime(.0001,t+.12);s.start(t,Math.random()*.5);s.stop(t+.15)}
-  // melody
-  let acc=0;for(const [n,l] of THEME_MEL){if(n!=null)lead(acc*E,nf(n),l*E*.95);acc+=l}
-  // accompaniment, bar by bar
-  for(let bar=0;bar<BARS;bar++){const t0=bar*8*E,ch=CHD[THEME_BARS[bar]];
-    pad(t0,ch.map(s=>nf(s-12)),8*E);
-    for(let b8=0;b8<8;b8++){const t=t0+b8*E;harp(t,nf(ch[[0,1,2,1,0,1,2,1][b8]]+12),b8%2?.035:.05);if(b8===2||b8===6)brush(t,.05)}
-    bass(t0,nf(ch[0]-24),4*E*.9);bass(t0+4*E,nf(ch[2]-24),4*E*.9);
-    timp(t0,bar%4===0?.28:.18);if(bar%4===3){brush(t0+6*E,.07);brush(t0+7*E,.08);brush(t0+7.5*E,.1)}
-  }
-  return oc.startRendering().then(buf=>{
-    // fold the reverb tail back onto the start so the loop is seamless
-    const L=Math.round(LEN*sr),out=new AudioBuffer({numberOfChannels:2,length:L,sampleRate:sr});
-    for(let c=0;c<2;c++){const src=buf.getChannelData(c),d=out.getChannelData(c);d.set(src.subarray(0,L));for(let i=L;i<src.length;i++)d[i-L]+=src[i]}
-    return out});
+/* ---------- home screen theme ----------
+   A pre-produced 34-second synthwave loop (112 BPM, A minor), stored as AAC split into small text chunks
+   under music/. It is decoded once and looped by the audio engine, so busy frames can't make it stutter. */
+const THEME_PARTS=8,THEME_LOOP=16*4*60/112;
+let themeBytes=null;
+function fetchTheme(){
+  if(themeBytes)return themeBytes;
+  themeBytes=Promise.all(Array.from({length:THEME_PARTS},(_,i)=>fetch('music/theme-'+i+'.b64').then(r=>{if(!r.ok)throw 0;return r.text()})))
+    .then(parts=>{const s=atob(parts.join('').replace(/\s/g,''));const u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u.buffer})
+    .catch(e=>{themeBytes=null;throw e});
+  return themeBytes;
+}
+setTimeout(()=>{fetchTheme().catch(()=>{})},200);   // download early; decoding waits for the first tap
+function decodeTheme(){
+  if(AU.themeP)return AU.themeP;
+  AU.themeP=fetchTheme().then(ab=>new Promise((ok,no)=>AU.ctx.decodeAudioData(ab.slice(0),ok,no))).then(buf=>{
+    // skip the encoder's silent lead-in so the loop joins without a gap
+    const d=buf.getChannelData(0);let off=0;for(let i=0;i<Math.min(d.length,16384);i++){if(Math.abs(d[i])>2e-4){off=i;break}}
+    AU.loopA=off/buf.sampleRate;AU.loopB=Math.min(buf.duration,AU.loopA+THEME_LOOP);AU.themeBuf=buf;return buf;
+  }).catch(e=>{AU.themeP=null;throw e});
+  return AU.themeP;
 }
 function musicStart(){
   if(!AU.ctx||OPT.music===false||AU.musicOn)return;
   AU.musicOn=true;
-  const play=()=>{
+  decodeTheme().then(buf=>{
     if(!AU.musicOn||AU.mSrc)return;
-    const c=AU.ctx,t=c.currentTime,s=c.createBufferSource();s.buffer=AU.themeBuf;s.loop=true;s.connect(AU.music);
-    AU.music.gain.cancelScheduledValues(t);AU.music.gain.setValueAtTime(0,t);AU.music.gain.linearRampToValueAtTime(.6,t+1.5);
-    s.start(t+.05);AU.mSrc=s;
-  };
-  if(AU.themeBuf)play();
-  else{prepTheme();AU.onTheme=play}
+    const c=AU.ctx,t=c.currentTime,s=c.createBufferSource();s.buffer=buf;s.loop=true;s.loopStart=AU.loopA;s.loopEnd=AU.loopB;s.connect(AU.music);
+    AU.music.gain.cancelScheduledValues(t);AU.music.gain.setValueAtTime(0,t);AU.music.gain.linearRampToValueAtTime(.5,t+1.2);
+    s.start(t+.03,AU.loopA);AU.mSrc=s;
+  }).catch(()=>{AU.musicOn=false});
 }
-// render the theme as soon as the page loads (no tap needed for offline rendering), so it's ready when audio starts
-function prepTheme(){if(AU.themeBuf||AU.rendering||!window.OfflineAudioContext)return;AU.rendering=true;renderTheme(24000).then(b=>{AU.themeBuf=b;AU.rendering=false;if(AU.onTheme){const f=AU.onTheme;AU.onTheme=null;f()}}).catch(()=>{AU.rendering=false})}
-setTimeout(()=>{if(OPT.music!==false)prepTheme()},400);
 function musicStop(){
   if(!AU.musicOn)return;AU.musicOn=false;
   const c=AU.ctx,t=c.currentTime,s=AU.mSrc;AU.mSrc=null;AU.music.gain.cancelScheduledValues(t);AU.music.gain.setValueAtTime(AU.music.gain.value,t);AU.music.gain.linearRampToValueAtTime(0,t+.8);

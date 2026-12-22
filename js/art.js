@@ -227,8 +227,11 @@ function onRotate(){
 }
 addEventListener('resize',onRotate);screen.orientation&&screen.orientation.addEventListener&&screen.orientation.addEventListener('change',onRotate);
 document.addEventListener('pointerdown',()=>{try{screen.orientation&&screen.orientation.lock&&screen.orientation.lock('portrait').catch(()=>{})}catch(e){}},{once:true});
+let menuDrawT=0;
 function loop(now){
   const dt=Math.min(.05,(now-last)/1000);last=now;
+  // behind menus the map only needs ~8 frames a second: saves battery and keeps the music smooth
+  if(G&&$('app').classList.contains('menu')&&!running){menuDrawT+=dt;if(menuDrawT<.12){requestAnimationFrame(loop);return}menuDrawT=0}
   if(G){
     if(running&&!G.over){try{if(NET.role==='client')clientStep(dt);else update(dt)}catch(e){logErr(e)}uiT+=dt;if(uiT>.25){uiT=0;try{ui();drawMini()}catch(e){logErr(e)}}}
     try{netTick(dt)}catch(e){console.error(e)}
@@ -322,6 +325,16 @@ function end(r){
   $('again').onclick=()=>intro(false);
 }
 function startAudio(){auInit()}
+// Title screen: phones only allow sound after a tap, so the first tap here starts the music for the menus
+function splash(){
+  overlay(`<div style="padding:28px 0 8px"><h1 style="font-size:40px;line-height:1.05">Battle of<br>Gotthard</h1>
+  <p style="margin:18px 0 4px">Rise from the Stone Age to the stars.</p>
+  <p class="tap2" style="margin-top:26px;font-weight:800;color:var(--gold);letter-spacing:.06em">TAP TO START</p></div>`,false);
+  const go=ev=>{ev.preventDefault();$('ov').removeEventListener('pointerup',go);AU.want=true;startAudio();
+    const until=performance.now()+450,block=e=>{if(performance.now()<until){e.stopPropagation();e.preventDefault()}};document.addEventListener('click',block,true);setTimeout(()=>document.removeEventListener('click',block,true),500);
+    intro(false)};
+  $('ov').addEventListener('pointerup',go);
+}
 function pauseMenu(){
   if(!G||G.over)return;
   if(NET.role==='client'){if(NET.phase==='game'){NET.sendHost({t:'pausereq'});msg('Asking the host to pause…')}return}
@@ -344,7 +357,7 @@ $('pause').onclick=pauseMenu;
 function start(d){
   fit();
   if(d&&d.G&&!d.G.over&&d.G.seed&&d.G.tribes){G=d.G;G.age=G.age||{};G.rel=G.rel||{};G.sat=G.sat||{};G.tpt=G.tpt||{};G.pend=G.pend||[];G.pid=G.pid||1;setSize(G.N);POP=[0,360,240,180][G.foes];sel=d.sel||[];if(d.cam)cam=d.cam;buildTiles();gridDirty=true;rebuildGrid();bucketize();M=new Map(G.ents.map(e=>[e.id,e]));intro(true)}
-  else{newGame();M=new Map(G.ents.map(e=>[e.id,e]));intro(false)}
+  else{newGame();M=new Map(G.ents.map(e=>[e.id,e]));splash()}
   buildTerrain();ui(true);drawMini();requestAnimationFrame(loop);
 }
 window.claude?.hot?.snapshot?.(()=>({G,sel,cam}));

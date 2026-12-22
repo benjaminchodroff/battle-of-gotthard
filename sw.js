@@ -3,6 +3,7 @@
 const VERSION = '__BUILD__';
 const CACHE = 'gotthard-' + VERSION;
 const SHELL = ['./', 'index.html', 'js/core.js','js/ui.js', 'js/art.js', 'js/audio.js', 'js/net.js', 'js/sprites.js','js/air.js', 'manifest.webmanifest',
+  ...Array.from({length:8},(_,i)=>'music/theme-'+i+'.b64'),
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com', 'cdnjs.cloudflare.com', 'cdn.jsdelivr.net'];
 const LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js', 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js'];
