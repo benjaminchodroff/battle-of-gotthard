@@ -139,7 +139,7 @@ The eleven ages are: Stone, Copper, Bronze, Iron, Writing, Enlightenment, Indust
     - all planes fly 40% faster.
   - **Interstellar (10):**
     - the satellite: a light beam that destroys any target, recharging every 90 s, and shows the whole map;
-    - teleporter pads and a Teleport button with a 60 s recharge.
+    - teleporter pads and a Teleport button with a 60 s recharge. Teleport sends the selected units only onto one of your own finished pads: tap the pad you want. The button is greyed out until you have a pad, and tapping open ground keeps it waiting for a pad.
 
 ### Air rules
 - Only jets can hit aircraft, plus watchtowers from the Flight Age on.

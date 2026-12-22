@@ -1,4 +1,6 @@
 'use strict';
+// a negative radius makes canvas ellipse() throw and stops the frame; clamp it everywhere
+{const el=CanvasRenderingContext2D.prototype.ellipse;CanvasRenderingContext2D.prototype.ellipse=function(x,y,rx,ry,...r){return el.call(this,x,y,rx>0?rx:0,ry>0?ry:0,...r)}}
 /* ================= terrain art ================= */
 const lerp=(a,b,t)=>a+(b-a)*t;
 function hsl(h,s,l){return`hsl(${h},${s}%,${l}%)`}
@@ -196,7 +198,7 @@ function draw(dt){
     if(a.ag>=5){const p=1-a.l/.35,[x0,y0]=iso(a.x,a.y),[x1,y1]=iso(a.tx,a.ty),lift=a.hi?66:14;circ(x0+(x1-x0)*p,y0-lift+(y1-8-y0+lift)*p,a.ag>=8?1:1.4,a.ag>=8?'#ffe08a':'#222');continue}
     const p=1-a.l/.35,lift=a.hi?66:30,[x0,y0]=iso(a.x,a.y),[x1,y1]=iso(a.tx,a.ty),ax=x0+(x1-x0)*p,ay=y0-lift+(y1-8-y0+lift)*p-Math.sin(p*Math.PI)*12;line(ax,ay,ax-(x1-x0)*.06,ay-(y1-y0)*.06+1,'#2a1d12',1.1)}
   pings=pings.filter(p=>(p.l-=dt)>0);
-  for(const p of pings){const [sx,sy]=iso(p.x,p.y),r=12-p.l*16;ctx.strokeStyle=p.c;ctx.globalAlpha=p.l*2;ctx.lineWidth=1.4;ctx.beginPath();ctx.ellipse(sx,sy,r,r*.5,0,0,7);ctx.stroke();ctx.globalAlpha=1}
+  for(const p of pings){const [sx,sy]=iso(p.x,p.y),r=Math.max(.5,12-p.l*16);ctx.strokeStyle=p.c;ctx.globalAlpha=p.l*2;ctx.lineWidth=1.4;ctx.beginPath();ctx.ellipse(sx,sy,r,r*.5,0,0,7);ctx.stroke();ctx.globalAlpha=1}
   fx=fx.filter(f=>(f.l-=dt)>0);
   for(const f of fx){
     const [sx,sy]=iso(f.x,f.y);ctx.globalAlpha=Math.min(1,f.l*1.5);
