@@ -393,7 +393,16 @@ function saveGame(){
 function clearSave(){try{localStorage.removeItem(SAVE_KEY)}catch(e){}}
 function loadSave(){try{const d=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');return d&&d.G&&!d.G.over?d:null}catch(e){return null}}
 setInterval(()=>{if(running)saveGame()},15000);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)saveGame()});
+// leaving the app: save, pause a solo game behind the Settings screen, and silence all sound until it's back in focus
+function appAway(){
+  saveGame();
+  if(G&&running&&!G.over&&!NET.role){try{pauseMenu()}catch(e){running=false}}
+  try{if(AU.ctx&&AU.ctx.state==='running')AU.ctx.suspend()}catch(e){}
+}
+function appBack(){try{if(AU.ctx&&AU.ctx.state!=='running'&&!document.hidden)AU.ctx.resume()}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)appAway();else appBack()});
+addEventListener('blur',()=>{try{if(AU.ctx&&AU.ctx.state==='running')AU.ctx.suspend()}catch(e){}});
+addEventListener('focus',appBack);addEventListener('pageshow',appBack);
 addEventListener('pagehide',saveGame);
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data&&window.claude.hot.data.G?window.claude.hot.data:(loadSave()||{}));
 window.__game={get G(){return G},tap,update,ai,declare,get cam(){return cam},set running(v){running=v},newGame,buildTerrain,OPT,spiralB,train,startTrade,get mouths(){return mouths},get SEA(){return SEA}};
