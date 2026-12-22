@@ -174,6 +174,7 @@ function draw(dt){
     poly(corners(cx,cy,n*TS/2),ghost.ok?'rgba(120,255,140,.35)':'rgba(255,80,60,.4)');
     ctx.strokeStyle=ghost.ok?'#bfffca':'#ffb0a0';ctx.lineWidth=1;const c=corners(cx,cy,n*TS/2);ctx.beginPath();ctx.moveTo(c[0][0],c[0][1]);for(let i=1;i<4;i++)ctx.lineTo(c[i][0],c[i][1]);ctx.closePath();ctx.stroke();
   }
+  if(typeof drawRelics==='function')drawRelics(vx0,vx1,vy0,vy1);
   vis.sort((a,b)=>(a.x+a.y)-(b.x+b.y));
   for(const e of vis){if(e.k==='farm')continue;if(isR(e))drawRes(e);else if(isB(e))drawB(e);else if(isShip(e))drawShip(e);else if(!isAir(e))drawU(e)}
   for(const e of vis)if(!isR(e)&&!isAir(e))hpBar(e);
@@ -199,7 +200,7 @@ function draw(dt){
   fx=fx.filter(f=>(f.l-=dt)>0);
   for(const f of fx){
     const [sx,sy]=iso(f.x,f.y);ctx.globalAlpha=Math.min(1,f.l*1.5);
-    if(drawAirFx(f,sx,sy)){}
+    if(drawAirFx(f,sx,sy)||drawRelicFx(f,sx,sy)){}
     else if(f.k==='conv'){for(let i=0;i<10;i++){const a=i*.628+G.t*2,r=(1-f.l)*16;circ(sx+Math.cos(a)*r,sy-10+Math.sin(a)*r*.6,1.3,'#f2c641')}ctx.strokeStyle=f.c;ctx.lineWidth=1.6;ctx.beginPath();ctx.ellipse(sx,sy-6,(1-f.l)*18,(1-f.l)*9,0,0,7);ctx.stroke()}
     else if(f.k==='boom'){for(let i=0;i<8;i++){circ(sx+Math.cos(i*.8)*(1.2-f.l)*20,sy-10-(1.2-f.l)*18+Math.sin(i*1.7)*6,4*f.l,'rgba(90,80,70,.6)')}}
     else circ(sx,sy-3,3*f.l+1,f.c);
@@ -379,7 +380,7 @@ $('pause').onclick=pauseMenu;
 
 function start(d){
   fit();
-  if(d&&d.G&&!d.G.over&&d.G.seed&&d.G.tribes){G=d.G;setTimeout(()=>{try{buildTreeGrid()}catch(e){}},0);G.age=G.age||{};G.rel=G.rel||{};G.sat=G.sat||{};G.tpt=G.tpt||{};G.pend=G.pend||[];G.pid=G.pid||1;setSize(G.N);POP=[0,360,240,180][G.foes];sel=d.sel||[];if(d.cam)cam=d.cam;buildTiles();gridDirty=true;rebuildGrid();bucketize();M=new Map(G.ents.map(e=>[e.id,e]));intro(true)}
+  if(d&&d.G&&!d.G.over&&d.G.seed&&d.G.tribes){G=d.G;setTimeout(()=>{try{buildTreeGrid()}catch(e){}},0);G.age=G.age||{};G.rel=G.rel||{};G.sat=G.sat||{};G.tpt=G.tpt||{};G.pend=G.pend||[];G.magic=G.magic||{};G.relicHint=G.relicHint||{};if(!G.relics){try{placeRelics()}catch(e){G.relics=[]}}G.pid=G.pid||1;setSize(G.N);POP=[0,360,240,180][G.foes];sel=d.sel||[];if(d.cam)cam=d.cam;buildTiles();gridDirty=true;rebuildGrid();bucketize();M=new Map(G.ents.map(e=>[e.id,e]));intro(true)}
   else{newGame();M=new Map(G.ents.map(e=>[e.id,e]));intro()}
   buildTerrain();ui(true);drawMini();requestAnimationFrame(loop);
 }

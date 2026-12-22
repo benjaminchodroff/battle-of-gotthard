@@ -230,6 +230,7 @@ function ui(force){
     const n={vil:0,sol:0,pri:0,fish:0,cog:0,gal:0};ents.forEach(e=>n[e.k]=(n[e.k]||0)+1);
     txt=Object.keys(n).filter(k=>n[k]).map(k=>n[k]+' '+ST[k].name.toLowerCase()+(n[k]>1?'s':'')).join(', ');
     if(one&&one.k==='pri'&&one.faith>0)txt+=' · resting before next conversion';
+    if(one&&one.k==='pri'&&G.magic&&G.magic[one.o]){const w=Math.ceil(30-(G.t-(one.zapT==null?-99:one.zapT)));txt+=w>0?' · lightning in '+w+' s':' · lightning ready'}
     if(n.vil)txt+=' · tap a damaged building to repair it';
     const ag=G.age[ME]||0;
     if(n.vil)h+=bb('farm')+bb('store')+(G.sea?bb('dock'):'')+bb('fence')+'<i class="br"></i>'+bb('barracks')+bb('temple')+bb('tower')+bb('school')+(ag>=8?'<i class="br"></i>'+bb('airport')+(ag>=10?bb('tele'):''):'');
