@@ -382,7 +382,7 @@ $('pause').onclick=pauseMenu;
 
 function start(d){
   fit();
-  if(d&&d.G&&!d.G.over&&d.G.seed&&d.G.tribes){G=d.G;setTimeout(()=>{try{buildTreeGrid()}catch(e){}},0);G.age=G.age||{};G.rel=G.rel||{};G.sat=G.sat||{};G.tpt=G.tpt||{};G.pend=G.pend||[];G.magic=G.magic||{};G.relicHint=G.relicHint||{};if(!G.relics){try{placeRelics()}catch(e){G.relics=[]}}G.pid=G.pid||1;setSize(G.N);POP=[0,360,240,180][G.foes];sel=d.sel||[];if(d.cam)cam=d.cam;buildTiles();gridDirty=true;rebuildGrid();bucketize();M=new Map(G.ents.map(e=>[e.id,e]));intro(true)}
+  if(d&&d.G&&!d.G.over&&d.G.seed&&d.G.tribes){G=d.G;setTimeout(()=>{try{buildTreeGrid()}catch(e){}},0);G.age=G.age||{};G.rel=G.rel||{};G.sat=G.sat||{};G.tpt=G.tpt||{};G.pend=G.pend||[];G.magic=G.magic||{};if(!G.tech){G.legacy=1;G.tech={};for(const t of G.tribes)grantUpTo(t,G.age[t]||0)}G.relicHint=G.relicHint||{};if(!G.relics){try{placeRelics()}catch(e){G.relics=[]}}G.pid=G.pid||1;setSize(G.N);POP=[0,360,240,180][G.foes];sel=d.sel||[];if(d.cam)cam=d.cam;buildTiles();gridDirty=true;rebuildGrid();bucketize();M=new Map(G.ents.map(e=>[e.id,e]));intro(true)}
   else{newGame();M=new Map(G.ents.map(e=>[e.id,e]));intro()}
   buildTerrain();ui(true);drawMini();requestAnimationFrame(loop);
 }

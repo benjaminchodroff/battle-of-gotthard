@@ -105,7 +105,8 @@ for(let i=0;i<HOUSES.length;i++){
   for(const h of HOUSES.slice(i+1))ST['up_'+h[0]]={name:'Upgrade to '+h[2],cost:h[4],t:12,age:h[1],upg:h[0]};
 }
 const TC_ROOM=10;
-function popCap(o){let r=0;for(const e of G.ents)if(e.o===o&&e.done&&alive(e)){if(e.k==='tc')r+=TC_ROOM;else if(ST[e.k].room)r+=ST[e.k].room}return Math.min(POP,r)}
+function popCap(o){if(G.legacy)return POP; // games saved before houses existed keep the old fixed limit
+  let r=0;for(const e of G.ents)if(e.o===o&&e.done&&alive(e)){if(e.k==='tc')r+=TC_ROOM;else if(ST[e.k].room)r+=ST[e.k].room}return Math.min(POP,r)}
 
 /* ---- hospital and healing ---- */
 ST.hosp={hp:320,n:3,b:1,cost:{w:150,g:50},bt:25,age:2,name:'Hospital'};
