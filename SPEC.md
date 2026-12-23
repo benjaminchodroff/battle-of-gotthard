@@ -32,10 +32,14 @@ Battle of Gotthard is a real-time strategy game for phones, with an isometric vi
    In multiplayer, the gear sends everyone back to the waiting room chat.
 5. **End.** The game ends in victory or defeat. A player can also choose **Play on**: a defeated rival returns with a new tribe, but it always starts at least one age behind the player.
 
+### Help
+**How to play** on the home screen and in the gear menu opens a short guide with a section for each topic. Nothing pops up during play.
+
 ### Saving
 - Autosave is stored in `localStorage` under `bog-save-v1`, together with the camera, the selection and the fog of war.
 - "Save & exit" saves and returns to the home screen, where **Resume battle** continues the game.
 - The game pauses itself and mutes the music when the app loses focus (backgrounded, tab switched, or the phone locked).
+- **Hosted online games** are saved on the host's phone every 20 seconds and when the app is left. If the phone restarts or the app is closed, **Resume online game** on the home screen reopens the same room, paused. Players rejoin their own tribes from their phones (through Your games), and computers play their tribes until they do. Leaving a game on purpose, the game ending, or the game being closed for disuse deletes the save. Saves older than 7 days are ignored.
 
 ## 3. Map
 
@@ -84,6 +88,9 @@ Villagers, soldiers and priests only heal once their tribe has a finished **hosp
 
 ### Villagers
 Villagers are a random mix of women and men. Which one each villager is comes from its id, so every phone in a multiplayer game shows the same.
+
+### Love between tribes
+When a woman and a man from different tribes meet (within 14 px), they kiss and a heart floats up. If the mother's tribe has room in its houses, it gains a free villager beside her; if not, nothing happens. Each villager can do this once every 2 minutes.
 
 ### Selection and commands
 - Tap a unit to select it, or drag a box around several.
@@ -340,6 +347,14 @@ A multiplayer game that nobody has used for **60 minutes** is closed for everyon
 ### 11.2 Nearby (no internet)
 WebRTC DataChannels, paired by scanning QR codes in both directions. This works on the same Wi-Fi or a hotspot, but iOS network restrictions can block it. The online relay is the reliable option.
 
+### 11.3 Keeping data small
+The host sends each guest about 8 updates a second. Each guest only gets:
+- the units its tribe can currently see, plus its own units, every building it has explored and the map's resources;
+- only the entities that changed since its last update;
+- only the shared values (wars, studies, relics…) that changed.
+
+Resources, wars and fallen tribes are sent every time. A defeated guest gets everything. In a test at the start of a large game with 2 computer tribes, a guest received about 3 KB a second.
+
 ## 12. Audio
 - **Theme:** a modern synthwave track (112 BPM, A minor, 16 bars). It is pre-rendered in the browser with an OfflineAudioContext and cached in Cache Storage, so it never stutters.
 - **Sound effects:** arrows, clashes, chanting, building and crashes. Battle sounds are positional.
@@ -363,7 +378,11 @@ Tap your own **Town Center 5 times quickly** (each tap within 0.9 s of the last)
 - **Losing it:** the magic lasts as long as that temple stands. If the temple is destroyed, the magic fades until another temple is built beside a found relic.
 - **Rivals:** other tribes are warned when someone awakens temple magic. Computer tribes look for their own relic and build a temple next to it.
 
-## 14. Technical notes
+## 14. Performance and errors
+- **Automatic quality:** the game keeps a running average of its frame time. If frames take longer than 27 ms for 2.5 seconds, it draws the map at a lower resolution, in steps of 82%, 68% and 55% of the screen's sharpness. After 12 seconds under 18.5 ms, it steps back up.
+- **Error reports:** each new error, up to 8 per session, is sent to the relay. A report holds the error text, the game version (the deploy's commit), the phone type and OS version, the screen size, and the map size and age; it never includes names. Identical reports are counted, and the last 200 are kept. They can be read at `/reports?key=…` on the relay once a `REPORT_KEY` secret is set on the Worker; add `&format=json` for raw data.
+
+## 15. Technical notes
 
 | File | Contents |
 |---|---|
@@ -375,7 +394,9 @@ Tap your own **Town Center 5 times quickly** (each tap within 0.9 s of the last)
 | `js/air.js` | aircraft, satellite, teleporters |
 | `js/fog.js` | fog of war |
 | `js/relic.js` | relics and temple magic |
-| `js/tech.js` | studies, housing, hospital, Town Center shield |
+| `js/tech.js` | studies, housing, hospital, Town Center shield, monuments, love between tribes |
+| `js/help.js` | How to play guide |
+| `tests/` | Playwright browser tests (see `tests/README.md`) |
 | `js/audio.js` | music and sound effects |
 | `js/net.js` | multiplayer (relay and WebRTC) |
 | `js/config.js` | relay address |
