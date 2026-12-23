@@ -58,3 +58,5 @@ for t in tests/test_*.py; do echo "== $t"; python3 "$t"; done
 | `test_lands.py` | every land at every size: start distances, ruins, seas, shoals, colours |
 | `test_multiplayer_land.py` | a multiplayer Egypt game: listing, settings, identical map and colours on both phones |
 | `test_ai_and_tribute.py` | 30-minute Easy and Hard games: computer pace, relic search, tribute demands and refusals |
+
+The game code is split across `js/core.js` (rules and simulation), `js/path.js` (pathfinding), `js/world.js` (new maps and fair starts) and `js/ai.js` (computer players). Keep each file under 64 KB.
