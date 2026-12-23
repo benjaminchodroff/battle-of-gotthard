@@ -43,6 +43,25 @@ Battle of Gotthard is a real-time strategy game for phones, with an isometric vi
 
 ## 3. Map
 
+### Lands
+Every game is played in one of five lands, picked in single-player setup or by the multiplayer host (default Europe). The game list shows each game's land.
+
+| Land | Water | Ground and trees | Ruins and plants |
+|---|---|---|---|
+| Europe (the Swiss Alps) | rivers and a round inland sea | green meadows, pines and broadleaf trees | castle ruins, alpine chapels, standing stones, haystacks; edelweiss and gentians |
+| Egypt | the Nile running north to south, the Red Sea along the east | sand, with green banks along the Nile; date palms crowd the river, acacias in the desert | pyramids (often in groups), a sphinx, fallen obelisks; papyrus |
+| India (Varanasi) | the Ganges in a wide crescent, a bay to the south | lush green with red earth; banyan and mango trees | stone temple ruins (shikhara), pavilions (chhatri), stepped ghats on the river bank; marigolds, tulsi, lotus pads |
+| China | a winding river, the coast along the north | deep green; pines and bamboo | pagoda ruins, broken wall sections, rice terraces; bamboo clumps, tea bushes |
+| Mexico | a lake in the valley with a river through it | dry hills with patches of jungle; ceiba trees and palms | step pyramids, colossal stone heads, carved stelae; cacti, agave, prickly pear |
+
+- Ruins can't be built on, but units walk past them. Plants are only drawn on the ground.
+- Europe and Mexico have their sea or lake on medium and large maps. Egypt, India and China always have theirs.
+- Everything is made from the game's seed, so every phone in a multiplayer game sees the same map.
+
+### Starting spots and colours
+Every tribe, the player included, starts at a random spot on open land, away from water and the map edge. Tribes start far apart: at least half the map width with 2 tribes, about 42% with 3 and 36% with 4, relaxed only if there's no room. Each tribe gets a random colour from blue, red, purple, orange, teal and yellow, and its name follows the colour. A tribe added mid-game also gets a random free spot and a free colour.
+
+
 - **Sizes** (in tiles of 10 px): Small 128, Medium 160, Large 192. The old "large" is now the smallest.
 - **Terrain:** grass, forests, rivers with fords, and an inland sea on Medium and Large maps. It also includes shoals, which are endless fishing spots.
 - **Starting resources per tribe:** berry bushes, gold mines, nearby forests, 3 villagers, 1 soldier and a Town Center.
@@ -248,6 +267,19 @@ At least one villager is always called. Repairs cost wood as usual. Once the Tow
 
 ## 10. Computer tribes
 
+Computer tribes play by the same rules as you, with no hidden bonuses. They act like a player tapping a phone: one order at a time, from a small budget that refills every 3 s on Easy, 1.5 s on Normal and 0.7 s on Hard. An order is training a unit, starting a study, placing a building, sending an idle villager to work, or moving a group. They only attack enemy buildings they have explored; until they've found one, a soldier scouts unexplored land.
+
+### Tribute demands
+While you're at peace, each computer tribe demands tribute from you at a random moment in a window that depends on difficulty: every 10–15 minutes on Easy, 5.5–8 on Normal and 3–4 on Hard. The amount grows with your gold, your army and your age (50 to 300 gold, with a random twist). Refusing is a gamble:
+
+| | Easy | Normal | Hard |
+|---|---|---|---|
+| War after a first refusal | 20% | 35% | 50% |
+| War after a second refusal in a row | 50% | 70% | 85% |
+
+Paying resets the count. If your army grows to more than 1.8 times a rival's strength, that rival may plan a war against you even at peace (checked every 30–60 s: 5% chance on Easy, 12% on Normal, 22% on Hard).
+
+
 | | Easy | Normal | Hard |
 |---|---|---|---|
 | Highest age reached | Enlightenment (6) | Flight (8) | Interstellar (10) |
@@ -365,7 +397,7 @@ Resources, wars and fallen tribes are sent every time. A defeated guest gets eve
 Tap your own **Town Center 5 times quickly** (each tap within 0.9 s of the last). A code prompt appears; enter **2001**. Your tribe jumps straight to the **Space Age**, and the other tribes are told that you leapt ahead. The code only works in single player. In multiplayer games the taps do nothing, and the host ignores the code if it is sent.
 
 ### 13.2 Hidden relics and temple magic
-- **Where:** every tribe has an ancient relic hidden 185–265 px from its Town Center, on open ground.
+- **Where:** every tribe has an ancient relic hidden at a random distance (150–400 px) and direction from its Town Center, on open ground.
 - **Who can see it:** no one, at first. Villagers and soldiers walk past it without noticing.
 - **The hint:** when a tribe trains its first priest, it is told that legends speak of a relic near its village.
 - **Finding it:** a **priest** that comes within 45 px finds the relic for its tribe. Any tribe's priest can find any relic. A golden pillar of light marks the moment, and from then on the relic shows to that tribe as a floating crystal on a stone plinth.
@@ -376,7 +408,7 @@ Tap your own **Town Center 5 times quickly** (each tap within 0.9 s of the last)
     - Each priest's lightning reloads every **30 seconds**. A selected priest's panel shows "lightning ready" or the seconds left.
     - It **cannot be used offensively**: it only answers an attack.
 - **Losing it:** the magic lasts as long as that temple stands. If the temple is destroyed, the magic fades until another temple is built beside a found relic.
-- **Rivals:** other tribes are warned when someone awakens temple magic. Computer tribes look for their own relic and build a temple next to it.
+- **Rivals:** other tribes are warned when someone awakens temple magic. Computer tribes have to search for their relic like a player: a spare priest walks to unexplored ground near the village in widening loops (about every 40 s on Easy, 24 s on Normal, 14 s on Hard). The computer only learns where the relic is once one of its priests has found it, then builds a temple beside it.
 
 ## 14. Performance and errors
 - **Automatic quality:** the game keeps a running average of its frame time. If frames take longer than 27 ms for 2.5 seconds, it draws the map at a lower resolution, in steps of 82%, 68% and 55% of the screen's sharpness. After 12 seconds under 18.5 ms, it steps back up.

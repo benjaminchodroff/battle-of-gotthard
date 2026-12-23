@@ -55,3 +55,6 @@ for t in tests/test_*.py; do echo "== $t"; python3 "$t"; done
 | `test_relic_lightning.py` | relic discovery, temple magic, defensive lightning and its cooldown |
 | `test_teleport_pads.py` | Teleport only onto your own pads |
 | `test_villager_love.py` | kiss between tribes, free baby when there is room, cooldown |
+| `test_lands.py` | every land at every size: start distances, ruins, seas, shoals, colours |
+| `test_multiplayer_land.py` | a multiplayer Egypt game: listing, settings, identical map and colours on both phones |
+| `test_ai_and_tribute.py` | 30-minute Easy and Hard games: computer pace, relic search, tribute demands and refusals |
