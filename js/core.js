@@ -387,9 +387,11 @@ function validB(k,tx,ty){
   return true;
 }
 const tileFor=(k,x,y)=>{const n=ST[k].n;return[Math.round(x/TS-n/2),Math.round(y/TS-n/2)]};
-function placeB(k,o,tx,ty){if(!canPay(o,ST[k].cost)||!validB(k,tx,ty))return null;pay(o,ST[k].cost);return addB(k,o,tx,ty,0)}
+// what a building costs this tribe (monuments cost more in later ages)
+const bcost=(k,o)=>typeof monumentCost==='function'&&k==='monument'?monumentCost(o):ST[k].cost;
+function placeB(k,o,tx,ty){if(!canPay(o,bcost(k,o))||!validB(k,tx,ty))return null;pay(o,bcost(k,o));return addB(k,o,tx,ty,0)}
 function spiralB(k,o,x,y,maxR=14){
-  if(!canPay(o,ST[k].cost))return null;
+  if(!canPay(o,bcost(k,o)))return null;
   const [cx,cy]=tileFor(k,x,y);
   for(let r=0;r<=maxR;r++)for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){
     if(Math.max(Math.abs(dx),Math.abs(dy))!==r)continue;
