@@ -50,7 +50,7 @@ function applyOp(o,op){
   else if(op.a==='rally'){const b=M.get(op.b);if(b&&b.o===o)b.rally=op.r}
   else if(op.a==='declare'){if(G.tribes.includes(op.t))startWar(o,op.t)}
   else if(op.a==='gate'){const e=M.get(op.id);if(e&&e.o===o&&e.k==='fence'&&e.done){e.open=!e.open;gridDirty=true}}
-  else if(op.a==='egg'){if(String(op.code)==='2001'&&!G.dead[o]){const goal=9;if((G.age[o]||0)<goal){while((G.age[o]||0)<goal)advance(o);for(const t of G.tribes)if(t!==o)tell(t,'The '+TNAME[o]+' tribe leapt straight into the Space Age!')}}}
+  else if(op.a==='egg'){if(String(op.code)==='2001'&&!G.dead[o]&&!mpGame()){const goal=9;if((G.age[o]||0)<goal){while((G.age[o]||0)<goal)advance(o);for(const t of G.tribes)if(t!==o)tell(t,'The '+TNAME[o]+' tribe leapt straight into the Space Age!')}}}
   else if(op.a==='del'){for(const id of (op.ids||[]).slice(0,400)){const e=M.get(id);if(e&&e.o===o&&e.k!=='tc'&&!isR(e)){e.hp=0;if(isB(e))gridDirty=true}}}
   else if(op.a==='answer')answerPend(o,op.id,op.choice,op.amt);
   else if(op.a==='demand'){if(G.tribes.includes(op.t))demandTribute(o,op.t,TRIB)}
@@ -80,7 +80,7 @@ function tap(sx,sy){
     const boats=su.filter(e=>e.k==='fish'&&e.carry),cogs=su.filter(e=>e.k==='cog');
     if(hit.k==='dock'&&hit.done&&(boats.length||cogs.length)){boats.forEach(v=>O(v,{t:'gather',id:null,r:'f'}));cogs.forEach(u=>O(u,tradeCmd(hit)));ordList(L);ping(hit.x,hit.y,'#e8b53a');if(cogs.length)msg('Trade cogs will sail to the far river mouth and back');return}
     if(vs.length&&ST[hit.k].drop&&hit.done&&vs.some(v=>v.carry)){vs.forEach(v=>{if(v.carry)O(v,{t:'gather',id:null,r:v.carry.r})});ordList(L);return}
-    if(hit.k==='tc'&&hit.o===ME){const now=performance.now();eggTaps=(now-eggT<900?eggTaps:0)+1;eggT=now;if(eggTaps>=5){eggTaps=0;eggPrompt();return}}else eggTaps=0;
+    if(hit.k==='tc'&&hit.o===ME&&!mpGame()){const now=performance.now();eggTaps=(now-eggT<900?eggTaps:0)+1;eggT=now;if(eggTaps>=5){eggTaps=0;eggPrompt();return}}else eggTaps=0;
     sel=[hit.id];focusT=null;ui(true);return;
   }
   if(!su.length){
@@ -189,6 +189,8 @@ mm.addEventListener('pointerdown',ev=>{if(!running)return;mm.setPointerCapture(e
 mm.addEventListener('pointerup',()=>mm.onpointermove=null);
 
 /* ---------- easter egg: tap your Town Center five times quickly, then enter 2001 ---------- */
+// cheat codes only work in single player: they spoil multiplayer games
+const mpGame=()=>typeof NET!=='undefined'&&(NET.role==='host'||NET.role==='client');
 let eggTaps=0,eggT=0;
 function eggPrompt(){
   const el=$('prompt');if(!el)return;el.hidden=false;lastPr='egg';

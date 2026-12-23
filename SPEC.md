@@ -292,7 +292,7 @@ WebRTC DataChannels, paired by scanning QR codes in both directions. This works 
 ## 13. Secrets
 
 ### 13.1 Easter egg: "2001"
-Tap your own **Town Center 5 times quickly** (each tap within 0.9 s of the last). A code prompt appears; enter **2001**. Your tribe jumps straight to the **Space Age**, and the other tribes are told that you leapt ahead.
+Tap your own **Town Center 5 times quickly** (each tap within 0.9 s of the last). A code prompt appears; enter **2001**. Your tribe jumps straight to the **Space Age**, and the other tribes are told that you leapt ahead. The code only works in single player. In multiplayer games the taps do nothing, and the host ignores the code if it is sent.
 
 ### 13.2 Hidden relics and temple magic
 - **Where:** every tribe has an ancient relic hidden 185–265 px from its Town Center, on open ground.
