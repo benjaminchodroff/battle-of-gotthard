@@ -55,7 +55,10 @@ const $=id=>document.getElementById(id);
 let ctx=cv.getContext('2d');
 let ME='p',G,M=new Map(),sel=[],placing=null,ghost=null,running=false,cw=1,ch=1,dpr=1,fx=[],arrows=[],pings=[],actx=null,lastChant=-9;
 let cam={x:0,y:0,z:1.1},terr=null,mini=null,tile=null,base=null,blk=null,gridDirty=true,TSC=1.5;
-let FG=null,gS,came,shut,BK=null,BW=0,mouths=[],SEA=null,SEAT=[],COAST=[];const CH=60;
+let FG=null,gS,came,shut,BK=null,BW=0,mouths=[],SEA=null,SEAT=[],COAST=[],WB=null;
+// which body of water a point is on (or beside, for a dock on the shore); 0 = none nearby
+function bodyAt(x,y){if(!WB)return 0;const ti=tileOf(x),tj=tileOf(y);for(let r=0;r<=4;r++)for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++){if(Math.max(Math.abs(i),Math.abs(j))!==r)continue;const a=ti+i,b=tj+j;if(a<0||b<0||a>=N||b>=N)continue;const w=WB[b*N+a];if(w)return w}return 0}
+const sameWater=(a,x,y)=>{const p=bodyAt(a.x,a.y),q=bodyAt(x,y);return !p||!q||p===q};const CH=60;
 
 const isU=e=>!!ST[e.k].spd;
 const isShip=e=>!!ST[e.k].ship;
@@ -98,6 +101,9 @@ function buildTiles(){
     const sd=seaD(i,j);if(sd<0)k=3;else if(sd<1.4&&k===0)k=1;
     tile[j*N+i]=k;base[j*N+i]=k===3?1:0;
   }
+  // separate bodies of water (a sea, a river that doesn't reach it…): boats only go where they can sail
+  WB=new Int32Array(N*N);let nb=0;
+  for(let s0=0;s0<N*N;s0++){if(tile[s0]<2||WB[s0])continue;nb++;const q=[s0];WB[s0]=nb;while(q.length){const c=q.pop(),ci=c%N,cj=c/N|0;for(const [di,dj] of [[1,0],[-1,0],[0,1],[0,-1]]){const ni=ci+di,nj=cj+dj;if(ni<0||nj<0||ni>=N||nj>=N)continue;const n=nj*N+ni;if(tile[n]>=2&&!WB[n]){WB[n]=nb;q.push(n)}}}}
   mouths=[];const seen=new Set();
   for(let k=0;k<N;k++)for(const [i,j,di,dj] of [[k,0,0,1],[k,N-1,0,-1],[0,k,1,0],[N-1,k,-1,0]]){
     const id=j*N+i;if(tile[id]!==3||seen.has(id))continue;
@@ -272,11 +278,11 @@ function bestByWater(u,cands,pt,pen){let best=null,bl=Infinity;for(const e of ca
 function claims(o,key,id,skip){let n=0;for(const e of G.ents)if(e!==skip&&e.o===o&&e.k==='fish'&&(key==='dk'?e.dk===id&&e.carry:e.cmd&&e.cmd.t==='gather'&&e.cmd.id===id))n++;return n}
 const SHOAL_CAP=2;
 function autoGather(u,r,max){
-  if(isShip(u)){let sh=G.ents.filter(e=>e.k==='shoal'&&alive(e)&&!(u.bad&&u.bad[e.id]>G.t));const free=sh.filter(e=>claims(u.o,'g',e.id,u)<SHOAL_CAP);if(free.length)sh=free;const n=bestByWater(u,sh,e=>[e.x,e.y],e=>claims(u.o,'g',e.id,u)*120);if(n){u.cmd={t:'gather',id:n.id,r:'f'};return true}return false}
+  if(isShip(u)){let sh=G.ents.filter(e=>e.k==='shoal'&&alive(e)&&!(u.bad&&u.bad[e.id]>G.t)&&sameWater(u,e.x,e.y));const free=sh.filter(e=>claims(u.o,'g',e.id,u)<SHOAL_CAP);if(free.length)sh=free;const n=bestByWater(u,sh,e=>[e.x,e.y],e=>claims(u.o,'g',e.id,u)*120);if(n){u.cmd={t:'gather',id:n.id,r:'f'};return true}return false}
   const n=nearest(u,e=>isSrc(e,r,u),max);if(n){u.cmd={t:'gather',id:n.id,r};return true}return false}
 function dockFor(u){
   let d=u.dk&&M.get(u.dk);if(d&&alive(d)&&d.o===u.o&&d.done)return d;
-  const ds=G.ents.filter(e=>e.o===u.o&&ST[e.k].wdrop&&e.done&&alive(e));if(!ds.length)return null;
+  const ds=G.ents.filter(e=>e.o===u.o&&ST[e.k].wdrop&&e.done&&alive(e)&&(!isShip(u)||sameWater(u,e.x,e.y)));if(!ds.length)return null;
   d=ds.length===1?ds[0]:bestByWater(u,ds,e=>[e.x,e.y],e=>claims(u.o,'dk',e.id,u)*25);u.dk=d&&d.id;return d}
 
 function declare(a,b){
@@ -631,7 +637,8 @@ function updB(b,dt){
 
 function tradeCmd(dock){
   if(!mouths.length||!dock)return null;
-  const m=mouths.reduce((a,b)=>D(a.x,a.y,dock.x,dock.y)>D(b.x,b.y,dock.x,dock.y)?a:b);
+  const ok=mouths.filter(m=>sameWater(dock,m.x,m.y));if(!ok.length)return null;   // only sail to an edge of the same water
+  const m=ok.reduce((a,b)=>D(a.x,a.y,dock.x,dock.y)>D(b.x,b.y,dock.x,dock.y)?a:b);
   return{t:'trade',dock:dock.id,mx:m.x,my:m.y,ph:'out'};
 }
 function startTrade(u,dock){const c=tradeCmd(dock);if(c)u.cmd=c}
@@ -881,7 +888,7 @@ function ai(o){
     for(const sh of mine){
       if(sh.k==='fish'&&!sh.cmd&&aiSpend(o))autoGather(sh,'f');
       if(sh.k==='cog'&&!sh.cmd&&aiSpend(o))startTrade(sh,dock);
-      if(sh.k==='gal'&&!sh.cmd&&aiSpend(o)){const t=nearest(sh,e=>(isShip(e)||e.k==='dock')&&canHit(sh,e),600);if(t)sh.cmd={t:'atk',id:t.id}}
+      if(sh.k==='gal'&&!sh.cmd&&aiSpend(o)){const t=nearest(sh,e=>(isShip(e)||e.k==='dock')&&canHit(sh,e)&&sameWater(sh,e.x,e.y),600);if(t)sh.cmd={t:'atk',id:t.id}}
     }
   }
   if(R.w>=30&&aiSpend(o))for(const x of mine)if(isB(x)&&x.done&&x.hp<x.mhp*.75&&!vils.some(v=>v.cmd&&v.cmd.t==='repair'&&v.cmd.id===x.id)&&!G.ents.some(e=>isU(e)&&canHit(e,x)&&D(e.x,e.y,x.x,x.y)<90)){const v=vils.filter(v=>!v.cmd||v.cmd.t==='gather').sort((a,b)=>D(a.x,a.y,x.x,x.y)-D(b.x,b.y,x.x,x.y))[0];if(v)v.cmd={t:'repair',id:x.id};break}
