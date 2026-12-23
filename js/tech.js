@@ -80,7 +80,6 @@ for(const [age,at,id,name,desc] of EXTRAS){
   const c=ageCost(Math.max(1,Math.min(age+1,MAXAGE))),r=v=>Math.max(10,Math.round(v/5/10)*10);
   ST[techKey(id)]={name,desc,study:1,opt:1,age,at,id,cost:at==='store'||at==='dock'?{f:r(c.f*.6),w:r(c.f*.6)}:{f:r(c.f),g:r(c.g)},t:Math.round(ageTime(Math.max(1,Math.min(age+1,MAXAGE)))/2)};
 }
-TRAIN.temple=[...TRAIN.temple,...EXTRAS.filter(t=>t[1]==='temple').map(t=>techKey(t[2]))];
 TRAIN.hosp=EXTRAS.filter(t=>t[1]==='hosp').map(t=>techKey(t[2]));
 TRAIN.store=EXTRAS.filter(t=>t[1]==='store').map(t=>techKey(t[2]));
 TRAIN.dock=[...(TRAIN.dock||[]),...EXTRAS.filter(t=>t[1]==='dock').map(t=>techKey(t[2]))];
@@ -89,6 +88,8 @@ const extrasFor=(o,at)=>EXTRAS.filter(t=>t[1]===at&&t[0]<=(G.age[o]||0)&&!has(o,
 const studiesOf=(age,at)=>TECHS.filter(t=>t[0]===age&&(!at||t[1]===at)).map(t=>techKey(t[2]));
 TRAIN.school=['age',...TECHS.filter(t=>t[1]==='school').map(t=>techKey(t[2]))];
 TRAIN.temple=['pri',...TECHS.filter(t=>t[1]==='temple').map(t=>techKey(t[2]))];
+// the temple's optional studies (Burial rites, Embalming, Ancestor worship) — added after the list above is built
+TRAIN.temple.push(...EXTRAS.filter(t=>t[1]==='temple').map(t=>techKey(t[2])));
 const has=(o,id)=>!!(G&&G.tech&&G.tech[o]&&G.tech[o][id]);
 const studied=(o,k)=>has(o,ST[k].id);
 const missingStudies=(o,age)=>studiesOf(age).filter(k=>!studied(o,k));
