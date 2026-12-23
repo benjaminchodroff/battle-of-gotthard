@@ -253,6 +253,7 @@ async function hostAccept(peer,code){
 function freeSlot(){const used=new Set(NET.peers.filter(p=>!p.kicked).map(p=>p.tribe));return SLOTS.slice(1).find(s=>!used.has(s))}
 function hostRecv(peer,d){
   if(d.t==='resync'){peer.needFull=true;return}
+  if(d.t==='gotfull'){peer.awaitAck=false;return}
   if(d.t!=='ping'&&d.t!=='pong'&&d.t!=='ack')NET.lastUse=Date.now();
   if(d.t==='hello'){peer.name=String(d.name||peer.name||'Player').slice(0,20);peer.connected=true;peer.gone=false;
     sysChat(peer.name+(peer.rejoin?' rejoined':' joined'));
@@ -296,18 +297,29 @@ function countdown(then){
   tick();
 }
 function hostBegin(){
+  if(NET.phase!=='lobby')return; // already starting
   const ps=NET.peers.filter(p=>!p.kicked&&p.connected);
   ps.forEach((p,i)=>p.tribe=SLOTS[i+1]);NET.peers=ps;
   OPT.diff=NET.settings.diff;OPT.size=NET.settings.size;
   NET.game={humans:['p',...ps.map(p=>p.tribe)],ai:Math.min(NET.settings.ai,3-ps.length)};
   if(NET.game.humans.length+NET.game.ai<2)NET.game.ai=1;
-  countdown(()=>{
-    newGame();buildTerrain();M=new Map(G.ents.map(e=>[e.id,e]));NET.last=new Map();NET.ev=[];NET.toldDead=0;
-    ps.forEach(p=>{p.needFull=true;p.ready=true});NET.phase='game';lobbyChanged();sendFrames(true);
-    hideOv();running=true;keepAwake();ui(true);drawMini();
-  });
+  // start handshake: build the world, send it to every guest, wait until each confirms it arrived
+  // (resending to anyone missing), and only then count down together
+  newGame();buildTerrain();M=new Map(G.ents.map(e=>[e.id,e]));NET.last=new Map();NET.ev=[];NET.toldDead=0;
+  ps.forEach(p=>{p.needFull=true;p.ready=true});NET.phase='starting';lobbyChanged();sendFrames(true);
+  waitAcks(()=>countdown(()=>{NET.phase='game';lobbyChanged();bcast({t:'resume'});hideOv();running=true;keepAwake();ui(true);drawMini()}));
 }
-function hostResume(){countdown(()=>{NET.phase='game';NET.reason='';bcast({t:'resume'});hideOv();running=true;keepAwake();ui(true)})}
+function hostResume(){waitAcks(()=>countdown(()=>{NET.phase='game';NET.reason='';bcast({t:'resume'});hideOv();running=true;keepAwake();ui(true)}))}
+function waitAcks(then){
+  const t0=performance.now();let last=t0;
+  const check=()=>{
+    const missing=NET.peers.filter(p=>p.connected&&!p.kicked&&p.awaitAck);
+    if(!missing.length||performance.now()-t0>30000){if(missing.length)nlog('starting without confirmation from '+missing.map(p=>p.name).join(', '));then();return}
+    if(performance.now()-last>2500){last=performance.now();missing.forEach(p=>p.needFull=true);sendFrames(true);nlog('resending the map to '+missing.map(p=>p.name).join(', '))}
+    const r=$('lr');if(r&&NET.role==='host')r.textContent='Sending the map to everyone…';
+    setTimeout(check,250);
+  };check();
+}
 
 /* world updates: full state for new or returning guests, then only what changed */
 function ser(e){
@@ -325,7 +337,7 @@ function sendFrames(force){
   const base={T:Math.round(G.t*100)/100,res:G.res,war:G.war,dead:G.dead,humans:G.humans,over:G.over||null,age:G.age,rel:G.rel,pend:G.pend,sat:G.sat,tpt:G.tpt,tribes:G.tribes,bases:G.bases,relics:G.relics,magic:G.magic,ev:NET.ev};
   const full='{"t":"full","m":'+JSON.stringify(meta())+',"s":'+JSON.stringify({...base,ev:[]})+',"e":['+[...cur.values()].join(',')+']}';
   const delta='{"t":"s","s":'+JSON.stringify(base)+',"e":['+ch.join(',')+'],"rm":'+JSON.stringify(rm)+'}';
-  for(const p of NET.peers){if(!p.connected)continue;if(p.needFull){p.needFull=false;rawSendStr(p,full)}else if(!force)rawSendStr(p,delta)}
+  for(const p of NET.peers){if(!p.connected)continue;if(p.needFull){p.needFull=false;p.awaitAck=true;rawSendStr(p,full)}else if(!force)rawSendStr(p,delta)}
   NET.last=cur;NET.ev=[];
 }
 function rawSendStr(peer,s){const dc=peer.dc;if(!dc||dc.readyState!=='open')return;try{if(s.length<15000){dc.send(s);return}
@@ -377,6 +389,7 @@ function loadFull(d){
   buildTerrain();centerHome();sel=[];placing=null;ghost=null;fx=[];arrows=[];pings=[];
   if(NET.phase==='game'||!NET.lobby||NET.lobby.phase==='game'){NET.phase='game';hideOv();running=true;keepAwake()}
   ui(true);drawMini();
+  NET.sendHost({t:'gotfull'}); // confirm the world arrived (start handshake)
 }
 function applySnap(s,list,rm){
   G.t=Math.max(G.t,s.T);G.res=s.res;G.war=s.war;G.dead=s.dead;G.humans=s.humans;if(s.age)G.age=s.age;if(s.rel)G.rel=s.rel;if(s.pend)G.pend=s.pend;if(s.sat)G.sat=s.sat;if(s.tpt)G.tpt=s.tpt;if(s.relics)G.relics=s.relics;if(s.tribes)G.tribes=s.tribes;if(s.bases)G.bases=s.bases;if(s.magic)G.magic=s.magic;
@@ -533,6 +546,7 @@ function renderLobby(s){
   if(host){if(canAdd)acts+=`<button class="big alt" id="add">${NET.online?'Pair a nearby phone instead':'Add a player'}</button>`;
     if(paused&&G&&G.tribes.filter(t=>!G.dead[t]).length<4)acts+=`<button class="big alt" id="addbot">Add a computer tribe</button>`;
     if(paused)acts+=`<button class="big" id="go2" ${NET.peers.every(p=>p.kicked||p.botTaken||(p.connected&&p.ready))?'':'disabled'}>Resume game</button>`;
+    else if(s.phase==='starting')acts+=`<button class="big" disabled>Starting…</button>`;
     else{const live=NET.peers.filter(p=>!p.kicked&&p.connected),ok=live.length&&live.every(p=>p.ready);acts+=`<button class="big" id="go2" ${ok?'':'disabled'}>${live.length&&!ok?'Waiting for everyone to be ready':'Start game'}</button>`}}
   else acts+=`<button class="big" id="rdy">${me&&me.ready?'Ready ✓':"I'm ready"}</button>`;
   acts+='<button class="big alt" id="lv">Leave</button>';
