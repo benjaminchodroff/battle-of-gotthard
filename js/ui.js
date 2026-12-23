@@ -220,7 +220,8 @@ let aim=null,lastHtml='',idleI=0,focusT=null,lastPr=null,delAsk=false;
 function ui(force){
   if(!G)return;
   const R=G.res[ME]||{f:0,w:0,g:0};
-  $('rf').textContent=Math.floor(R.f);$('rw').textContent=Math.floor(R.w);$('rg').textContent=Math.floor(R.g);
+  const fmt=v=>v>=1e5?Math.floor(v/1e3)+'k':v>=1e4?(Math.floor(v/100)/10).toFixed(1)+'k':Math.floor(v);   // 12.3k keeps the top bar from crowding
+  $('rf').textContent=fmt(R.f);$('rw').textContent=fmt(R.w);$('rg').textContent=fmt(R.g);
   $('rp').textContent=popOf(ME)+'/'+popCap(ME);
   const wars=G.tribes.filter(t=>t!==ME&&!G.dead[t]&&atWar(ME,t)).length;
   $('dip').classList.toggle('war',wars>0);
@@ -248,7 +249,7 @@ function ui(force){
       const lastSt=busy&&cur&&cur.desc?cur.desc:null;if(lastSt)txt+=' ('+lastSt+')'}
     else if(one.done&&one.o===ME&&ST[one.k].house){const best=bestHouse(ME),up='up_'+best;
       txt+=' · room for '+ST[one.k].room;
-      if(best!==one.k&&ST[up])h+=btn('train:'+up,'Upgrade',ST[best].name+' '+costHtml(ST[up].cost),'main'+(!one.q.length&&canPay(ME,ST[up].cost)?'':' no'),UIC.hammer);
+      if(best!==one.k&&ST[up])h+=btn('train:'+up,'To '+ST[best].name.toLowerCase(),costHtml(ST[up].cost),'main'+(!one.q.length&&canPay(ME,ST[up].cost)?'':' no'),UIC.hammer);
       if(one.q.length)txt+=' · upgrading'}
     else if(one.done&&one.o===ME&&one.k==='tc'){h+=btn('train:vil',SHORT.vil,costHtml(ST.vil.cost),'main'+(canPay(ME,ST.vil.cost)?'':' no'),iconImg('vil'));
       if((G.age[ME]||0)>=7&&!one.shield)h+=btn('train:shield','Shield',costHtml(ST.shield.cost),'main'+(!one.q.includes('shield')&&canPay(ME,ST.shield.cost)?'':' no'),UIC.sat);
