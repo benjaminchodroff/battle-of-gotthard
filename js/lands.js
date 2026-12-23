@@ -57,16 +57,14 @@ const PALETTE=[
   [['#3a7be0','#2a5db0','#1d4386'],'Blue','#6fa8ff'],
   [['#d8453a','#ad3027','#7f1f19'],'Red','#ff6a5c'],
   [['#9a5ad6','#7a40b2','#56297f'],'Purple','#c99bff'],
-  [['#e8862a','#c06a18','#8a4a0e'],'Orange','#ffb15c'],
-  [['#1fa39a','#15807a','#0d5c57'],'Teal','#5fe0d6'],
-  [['#e0c22a','#b89c18','#86700e'],'Yellow','#ffe36a']];
-function shuffleColors(ids){const idx=[0,1,2,3,4,5].sort(()=>Math.random()-.5),c={};ids.forEach((t,i)=>c[t]=idx[i]);return c}
+  [['#e8862a','#c06a18','#8a4a0e'],'Orange','#ffb15c']];   // the four classic, easy-to-tell-apart colours
+function shuffleColors(ids){const idx=[0,1,2,3].sort(()=>Math.random()-.5),c={};ids.forEach((t,i)=>c[t]=idx[i]);return c}
 function applyColors(){
   const c=G&&G.colors;if(!c)return;
   for(const t of Object.keys(c)){const p=PALETTE[c[t]];if(!p)continue;TEAM[t]=p[0];TNAME[t]=p[1];MMC[t]=p[2]}
   if(typeof ICONS!=='undefined')for(const k in ICONS)delete ICONS[k];
 }
-function freeColor(){const used=new Set(Object.values(G.colors||{}));const f=[0,1,2,3,4,5].filter(i=>!used.has(i));return f[Math.floor(Math.random()*f.length)]??0}
+function freeColor(){const used=new Set(Object.values(G.colors||{}));const f=[0,1,2,3].filter(i=>!used.has(i));return f[Math.floor(Math.random()*f.length)]??0}
 
 /* ---- ruins and monuments of each land (they block building, not walking) ---- */
 const DECOS={

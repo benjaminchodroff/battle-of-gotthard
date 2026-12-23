@@ -59,7 +59,7 @@ Every game is played in one of five lands, picked in single-player setup or by t
 - Everything is made from the game's seed, so every phone in a multiplayer game sees the same map.
 
 ### Starting spots and colours
-Every tribe, the player included, starts at a random spot on open land, away from water and the map edge. Tribes start far apart: at least half the map width with 2 tribes, about 42% with 3 and 36% with 4, relaxed only if there's no room. Each tribe gets a random colour from blue, red, purple, orange, teal and yellow, and its name follows the colour. A tribe added mid-game also gets a random free spot and a free colour.
+Every tribe, the player included, starts at a random spot on open land, away from water and the map edge. Tribes start far apart: at least half the map width with 2 tribes, about 42% with 3 and 36% with 4, relaxed only if there's no room. Each tribe gets one of the four classic colours (blue, red, purple, orange) at random, so you aren't always blue, and its name follows the colour. A tribe added mid-game also gets a random free spot and a free colour.
 
 
 - **Sizes** (in tiles of 10 px): Small 128, Medium 160, Large 192. The old "large" is now the smallest.
