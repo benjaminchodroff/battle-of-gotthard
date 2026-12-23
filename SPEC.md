@@ -273,6 +273,8 @@ At least one villager is always called. Repairs cost wood as usual. Once the Tow
 
 Computer tribes play by the same rules as you, with no hidden bonuses. They act like a player tapping a phone: one order at a time, from a small budget that refills every 3 s on Easy, 1.5 s on Normal and 0.7 s on Hard. An order is training a unit, starting a study, placing a building, sending an idle villager to work, or moving a group. They only attack enemy buildings they have explored; until they've found one, a soldier scouts unexplored land.
 
+They also manage their economy like a careful player. Until they have a School they save wood for it, so they can't get stuck in the Stone Age. They lean their villagers towards whatever is running short, and every 15 s move a couple of villagers off a stockpile of more than 1,500 to the scarcest resource. When three or more villagers walk more than 110 px to drop off, they build a new storehouse next to that resource, up to 8 in all. At war but not under attack, they keep saving for the next age instead of training soldiers non-stop.
+
 ### Tribute demands
 While you're at peace, each computer tribe demands tribute from you at a random moment in a window that depends on difficulty: every 10–15 minutes on Easy, 5.5–8 on Normal and 3–4 on Hard. The amount grows with your gold, your army and your age (50 to 300 gold, with a random twist). Refusing is a gamble:
 
