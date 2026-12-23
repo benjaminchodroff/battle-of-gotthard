@@ -13,7 +13,7 @@ const HELP=[
   ['Diplomacy',`Open Tribes at the top to see each rival. You can declare war, ask for peace, demand 50 gold in tribute, or send a 50-gold gift. Gifts during a war add up until the rival agrees to peace. Computer tribes demand tribute too, and more as you grow richer. Refusing is a gamble: they may declare war, or they may let it go.`],
   ['Late ages',`Flight brings airports, passenger planes that airlift villagers, and bombers. Space brings fighter jets. Interstellar brings a satellite with a light beam, and teleporter pads: tap Teleport, then one of your pads.`],
   ['Multiplayer',`Host a game, or join one from the list, by code or by invite link. Everyone taps Ready, then the host starts. The host can add computer tribes, or let a computer play for someone who left. Games nobody uses for 60 minutes are closed.`],
-  ['Tips',`Your game saves itself: Save & exit from the gear menu, and Resume battle later. The game pauses when you leave the app. Villagers from different tribes who meet may fall in love.`]
+  ['Tips',`Your game saves itself: Save & exit from the gear menu, and Resume battle later. Saved games on the home screen keeps every single-player game, and you can delete old ones there. Game music in the gear menu turns the land music on or off. The game pauses when you leave the app. Villagers from different tribes who meet may fall in love.`]
 ];
 function showHelp(back){
   overlay(`<h1 style="font-size:28px">How to play</h1>
