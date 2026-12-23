@@ -2,7 +2,7 @@
 // The build stamps a new version on every deploy, so phones pick up updates the next time they are online.
 const VERSION = '__BUILD__';
 const CACHE = 'gotthard-' + VERSION;
-const SHELL = ['./', 'index.html', 'js/core.js','js/tech.js','js/ui.js', 'js/art.js', 'js/audio.js', 'js/config.js','js/names.js','js/net.js', 'js/sprites.js','js/air.js','js/fog.js','js/relic.js','js/help.js', 'manifest.webmanifest',
+const SHELL = ['./', 'index.html', 'js/core.js','js/lands.js','js/tech.js','js/ui.js', 'js/art.js', 'js/audio.js', 'js/config.js','js/names.js','js/net.js', 'js/sprites.js','js/air.js','js/fog.js','js/relic.js','js/help.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com', 'cdnjs.cloudflare.com', 'cdn.jsdelivr.net'];
 const LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js', 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js'];
