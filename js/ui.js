@@ -206,7 +206,7 @@ function ui(force){
   if(!G)return;
   const R=G.res[ME]||{f:0,w:0,g:0};
   $('rf').textContent=Math.floor(R.f);$('rw').textContent=Math.floor(R.w);$('rg').textContent=Math.floor(R.g);
-  $('rp').textContent=popOf(ME)+'/'+POP;
+  $('rp').textContent=popOf(ME)+'/'+popCap(ME);
   const wars=G.tribes.filter(t=>t!==ME&&!G.dead[t]&&atWar(ME,t)).length;
   $('dip').classList.toggle('war',wars>0);
   const ents=sel.map(id=>M.get(id)).filter(Boolean),one=ents.length===1?ents[0]:null;
@@ -222,9 +222,22 @@ function ui(force){
   }else if(one&&isB(one)){
     txt=ST[one.k].name+(one.done?' · '+Math.ceil(one.hp)+'/'+one.mhp+' HP':' · under construction');
     if(one.done&&one.o===ME)h+=btn('repair','Repair',one.hp<one.mhp?'':'Full health','main'+(one.hp<one.mhp?'':' no'),UIC.hammer); // greyed out until it is damaged
-    if(one.done&&one.k==='school'){const a=(G.age[ME]||0)+1,busy=one.q.length;
-      if(a<=MAXAGE)h+=btn('train:age',AGES[a],costHtml(ageCost(a)),'main'+(!busy&&canPay(ME,ageCost(a))?'':' no'),UIC.book);
-      txt+=busy?' · studying the '+AGES[a]+' Age':a<=MAXAGE?' · study here to reach the next age':' · final age reached'}
+    if(one.done&&one.o===ME&&(one.k==='school'||one.k==='temple')){const ag0=G.age[ME]||0,a=ag0+1,busy=one.q.length,miss=missingStudies(ME,ag0);
+      // this age's studies (done ones show a tick), then the next age once all 3 are done
+      for(const k of studiesOf(ag0,one.k)){const dn=studied(ME,k),q=studying(ME,k);h+=btn('train:'+k,ST[k].name,dn?'✓ done':q?'studying…':costHtml(ST[k].cost),'main'+(!dn&&!q&&!busy&&canPay(ME,ST[k].cost)?'':' no'),UIC.book)}
+      if(one.k==='school'&&a<=MAXAGE)h+=btn('train:age',AGES[a]+' Age',miss.length?miss.length+' studies left':costHtml(ageCost(a)),'main'+(!busy&&!miss.length&&canPay(ME,ageCost(a))?'':' no'),UIC.book);
+      if(one.k==='temple')h+=btn('train:pri',ST.pri.name,costHtml(ST.pri.cost),'main'+(canPay(ME,ST.pri.cost)?'':' no'),iconImg('pri'));
+      const cur=busy?ST[one.q[0]]:null;
+      txt+=cur?' · studying '+(one.q[0]==='age'?'the '+AGES[a]+' Age':cur.name):one.k==='school'?(a>MAXAGE?(miss.length?' · '+miss.length+' studies left':' · final age reached'):miss.length?' · finish this age\'s studies to reach the '+AGES[a]+' Age':' · ready to study the '+AGES[a]+' Age'):' · priests and priest studies';
+      const lastSt=busy&&cur&&cur.desc?cur.desc:null;if(lastSt)txt+=' ('+lastSt+')'}
+    else if(one.done&&one.o===ME&&ST[one.k].house){const best=bestHouse(ME),up='up_'+best;
+      txt+=' · room for '+ST[one.k].room;
+      if(best!==one.k&&ST[up])h+=btn('train:'+up,'Upgrade',ST[best].name+' '+costHtml(ST[up].cost),'main'+(!one.q.length&&canPay(ME,ST[up].cost)?'':' no'),UIC.hammer);
+      if(one.q.length)txt+=' · upgrading'}
+    else if(one.done&&one.o===ME&&one.k==='tc'){h+=btn('train:vil',SHORT.vil,costHtml(ST.vil.cost),'main'+(canPay(ME,ST.vil.cost)?'':' no'),iconImg('vil'));
+      if((G.age[ME]||0)>=7&&!one.shield)h+=btn('train:shield','Shield',costHtml(ST.shield.cost),'main'+(!one.q.includes('shield')&&canPay(ME,ST.shield.cost)?'':' no'),UIC.sat);
+      txt+=(one.shield?' · shielded':'')+(one.q.length?' · training '+one.q.length:'')+' · houses '+TC_ROOM+' · tap the map to set a rally point'}
+    else if(one.done&&one.k==='hosp'){txt+=' · your units heal anywhere, twice as fast nearby'}
     else if(one.done&&one.k==='airport'){const ag=G.age[ME]||0;for(const k of ['plane','bomber','jet'])if(ag>=ST[k].age)h+=btn('train:'+k,SHORT[k]||ST[k].name,costHtml(ST[k].cost),'main'+(canPay(ME,ST[k].cost)?'':' no'),iconImg(k));
       if(ag>=10&&!G.sat[ME])h+=btn('train:sat','Satellite',costHtml(SAT_COST),'main'+(canPay(ME,SAT_COST)&&!one.q.includes('sat')?'':' no'),UIC.sat);
       txt+=(one.q.length?' · building '+one.q.length:'')+(ag<9?' · jets come in the Space Age':'')}
@@ -237,7 +250,7 @@ function ui(force){
     if(one&&one.k==='pri'&&G.magic&&G.magic[one.o]){const w=Math.ceil(30-(G.t-(one.zapT==null?-99:one.zapT)));txt+=w>0?' · lightning in '+w+' s':' · lightning ready'}
     if(n.vil)txt+=' · tap a damaged building to repair it';
     const ag=G.age[ME]||0;
-    if(n.vil)h+=bb('farm')+bb('store')+(G.sea?bb('dock'):'')+bb('fence')+'<i class="br"></i>'+bb('barracks')+bb('temple')+bb('tower')+bb('school')+(ag>=8?'<i class="br"></i>'+bb('airport')+(ag>=10?bb('tele'):''):'');
+    if(n.vil)h+=bb(bestHouse(ME))+bb('farm')+bb('store')+(G.sea?bb('dock'):'')+bb('fence')+'<i class="br"></i>'+bb('barracks')+bb('temple')+bb('tower')+bb('school')+(ag>=2?bb('hosp'):'')+(ag>=8?'<i class="br"></i>'+bb('airport')+(ag>=10?bb('tele'):''):'');
     if(n.cog)txt+=' · tap your dock to start a trade route';
   }
   if(focusT&&!placing&&!ents.length){const t=focusT,g=Math.floor(R.g);

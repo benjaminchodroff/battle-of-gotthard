@@ -7,7 +7,7 @@
 const isAir=e=>!!(ST[e.k]&&ST[e.k].air);
 const ALT=30;                         // drawn flying height in screen pixels
 const SAT_COST={f:500,g:800},BEAM_CD=90,TPORT_CD=60;
-const airSpd=u=>ST[u.k].spd*((G.age[u.o]||0)>=9&&u.k!=='jet'?1.4:1);
+const airSpd=u=>ST[u.k].spd*((G.age[u.o]||0)>=9&&u.k!=='jet'?1.4:1)*(has(u.o,'aero')?1.2:1)*(u.k==='jet'&&has(u.o,'rocketry')?1.2:1);
 const ownDone=(o,k)=>G.ents.filter(e=>e.o===o&&e.k===k&&e.done&&e.hp>0);
 function airHome(u){let h=null,bd=1e9;for(const e of G.ents)if(e.o===u.o&&(e.k==='airport'||e.k==='tc')&&e.done&&e.hp>0){const d=D(u.x,u.y,e.x,e.y)+(e.k==='tc'?400:0);if(d<bd){bd=d;h=e}}return h}
 function fly(u,x,y,dt,reach=4){
@@ -16,7 +16,7 @@ function fly(u,x,y,dt,reach=4){
   u.mv=1;const sx=dx-dy;if(Math.abs(sx)>.4)u.face=sx<0?-1:1;return false}
 function circleHome(u,dt){const h=airHome(u);if(!h)return;const a=G.t*.5+u.id;fly(u,h.x+Math.cos(a)*34,h.y+Math.sin(a)*34,dt,2)}
 function bomb(u,x,y,dmg,r,big){
-  for(const e of G.ents){if(isR(e)||e.o===u.o||e.away||isAir(e)||!alive(e)||!canHit(u,e))continue;if(edist({x,y},e)<r){e.hp-=dmg;e.hitBy=u.id;e.hitT=G.t;if(isB(e))gridDirty=true}}
+  for(const e of G.ents){if(isR(e)||e.o===u.o||e.away||isAir(e)||!alive(e)||!canHit(u,e))continue;if(edist({x,y},e)<r){e.hp-=dmg*(isB(e)?blastShare(e,false):1);e.hitBy=u.id;e.hitT=G.t;if(isB(e))gridDirty=true}}
   emitFx({x,y,l:big?1.6:1,k:big?'nuke':'boom'});sfx('crash',x,y);if(big)sfx('crash',x+10,y);
 }
 function updAir(u,dt){
@@ -37,8 +37,9 @@ function updAir(u,dt){
     // jet
     if(!isAir(T2)&&u.nuke&&isB(T2)){if(fly(u,T2.x,T2.y,dt,half(T2)+3)){bomb(u,T2.x,T2.y,420*m,48,true);u.nuke=0;u.cmd=null}return}
     const d=D(u.x,u.y,T2.x,T2.y);
-    if(d>s.rng*.8)fly(u,T2.x,T2.y,dt);else{const a=G.t*2+u.id;fly(u,T2.x+Math.cos(a)*s.rng*.6,T2.y+Math.sin(a)*s.rng*.6,dt)}
-    if(d<s.rng&&u.cd<=0){T2.hp-=s.atk*m;T2.hitBy=u.id;T2.hitT=G.t;u.cd=s.cd;emitAr({x:u.x,y:u.y,tx:T2.x,ty:T2.y,l:.3,L:.3,ag:9,c:'#ffe08a',air:1,tair:isAir(T2)?1:0});sfx('arrow',T2.x,T2.y)}
+    const jr=s.rng*(has(u.o,'rocketry')?1.2:1);
+    if(d>jr*.8)fly(u,T2.x,T2.y,dt);else{const a=G.t*2+u.id;fly(u,T2.x+Math.cos(a)*s.rng*.6,T2.y+Math.sin(a)*s.rng*.6,dt)}
+    if(d<jr&&u.cd<=0){T2.hp-=s.atk*m;T2.hitBy=u.id;T2.hitT=G.t;u.cd=s.cd;emitAr({x:u.x,y:u.y,tx:T2.x,ty:T2.y,l:.3,L:.3,ag:9,c:'#ffe08a',air:1,tair:isAir(T2)?1:0});sfx('arrow',T2.x,T2.y)}
     return;
   }
   // idle: find targets by itself while at war
@@ -48,7 +49,7 @@ function updAir(u,dt){
     // aircraft only go after what their tribe can see: watchtower radar and satellites extend this
     const sees=e=>visTo(u.o,e);
     if(u.k==='jet')t=nearest(u,e=>isAir(e)&&canHit(u,e)&&sees(e),500)||nearest(u,e=>(isU(e)||isB(e)&&e.k!=='fence')&&canHit(u,e)&&sees(e),400);
-    else t=nearest(u,e=>isB(e)&&e.k!=='fence'&&canHit(u,e)&&sees(e),700)||nearest(u,e=>isU(e)&&!isAir(e)&&canHit(u,e)&&sees(e),400);
+    else{const hr=has(u.o,'radio')?1.3:1;t=nearest(u,e=>isB(e)&&e.k!=='fence'&&canHit(u,e)&&sees(e),700*hr)||nearest(u,e=>isU(e)&&!isAir(e)&&canHit(u,e)&&sees(e),400*hr)}
     if(t){u.cmd={t:'atk',id:t.id};return}
   }
   circleHome(u,dt);
@@ -77,7 +78,7 @@ function planeTick(p,dt){
 function dropAt(v,x,y){
   const t=nearFree(tileOf(x),tileOf(y),tileOf(x),tileOf(y),0,v.o);
   if(t){x=t[0]*TS+5;y=t[1]*TS+5}
-  v.ride=0;v.away=0;v.x=x;v.y=y;v.px=x;v.py=y;v.path=null;v.rt=null;
+  v.ride=0;v.away=1;v.landT=G.t+(has(v.o,'chutes')?.6:2.5);v.x=x;v.y=y;v.px=x;v.py=y;v.path=null;v.rt=null;
   emitFx({x,y,l:1.4,k:'chute',c:TEAM[v.o][0]});
 }
 function rideTick(u){const p=M.get(u.ride);if(!p||!alive(p)){u.hp=0;return}u.x=p.x;u.y=p.y}
@@ -124,8 +125,11 @@ function airOp(o,op){
     let T=null,bd=22;for(const e of G.ents){if(isR(e)||e.o===o||e.away||G.dead[e.o]||!alive(e))continue;const d=edist({x:op.x,y:op.y},e);if(d<bd){bd=d;T=e}}
     if(!T){tell(o,'No target there');return}
     if(!atWar(o,T.o))declare(o,T.o);
-    S.next=G.t+BEAM_CD;emitFx({x:T.x,y:T.y,l:1.5,k:'beam',c:TEAM[o][0]});sfx('fire',T.x,T.y);sfx('crash',T.x,T.y);
-    if(T.k==='tc')T.hp-=T.mhp*.5;else T.hp=0;
+    S.next=G.t+BEAM_CD*(has(o,'orbital')?.8:1);emitFx({x:T.x,y:T.y,l:1.5,k:'beam',c:TEAM[o][0]});sfx('fire',T.x,T.y);sfx('crash',T.x,T.y);
+    // a shielded Town Center reflects the beam; unshielded ones lose half their health, temples a quarter
+    if(T.k==='tc'&&T.shield){emitFx({x:T.x,y:T.y,l:1,k:'conv',c:'#8fd8ff'});tell(o,'The beam bounced off a shielded Town Center!');tell(T.o,'Your Town Center shield reflected a satellite beam.')}
+    else if(T.k==='tc')T.hp-=T.mhp*.5;else if(T.k==='temple')T.hp-=T.mhp*.5;else T.hp=0;
+    if(isB(T))gridDirty=true;
     if(isB(T))gridDirty=true;
     tell(T.o,'A '+TNAME[o]+' satellite beam struck your '+ST[T.k].name.toLowerCase()+'!');
     return;
@@ -138,7 +142,7 @@ function airOp(o,op){
     op={...op,x:pad.x,y:pad.y+ST.tele.n*TS*.5+6};
     const us=(op.ids||[]).map(id=>M.get(id)).filter(u=>u&&u.o===o&&isU(u)&&!isShip(u)&&!isAir(u)&&!u.ride).slice(0,40);if(!us.length)return;
     us.forEach((u,i)=>{tpFx(u);const a=i*2.4,r=i?5+4*Math.sqrt(i):0;const t=nearFree(tileOf(op.x+Math.cos(a)*r),tileOf(op.y+Math.sin(a)*r),tileOf(op.x),tileOf(op.y),0,o);if(t){u.x=t[0]*TS+5;u.y=t[1]*TS+5;u.px=u.x;u.py=u.y}u.cmd=null;u.path=null;u.rt=null;tpFx(u)});
-    G.tpt[o]=G.t+TPORT_CD;sfx('chime',null,null,o);return;
+    G.tpt[o]=G.t+TPORT_CD*(has(o,'warp')?.5:1);sfx('chime',null,null,o);return;
   }
   if(op.a==='airlift'){
     if(!G.ents.some(e=>e.o===o&&e.k==='plane')){tell(o,'Train a passenger plane at your airport first');return}
