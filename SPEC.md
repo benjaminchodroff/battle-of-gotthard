@@ -63,6 +63,8 @@ Every game is played in one of five lands, picked in single-player setup or by t
 ### Starting spots and colours
 Every tribe, the player included, starts at a random spot on open land, away from water and the map edge. Tribes start far apart: at least half the map width with 2 tribes, about 42% with 3 and 36% with 4, relaxed only if there's no room. Each tribe gets one of the four classic colours (blue, red, purple, orange) at random, so you aren't always blue, and its name follows the colour. A tribe added mid-game also gets a random free spot and a free colour.
 
+Starts are fair. Home berries and gold that would land on water or a ruin are moved aside rather than dropped. Then every start is topped up towards the richest one: berries and gold within 200 px to at least 85% of the richest start (minimum 1,500 food and 1,200 gold), and wood within 230 px to at least 85% of the richest (minimum 2,500, counting at most 9,000). Nothing is ever taken away from a rich start.
+
 
 - **Sizes** (in tiles of 10 px): Small 128, Medium 160, Large 192. The old "large" is now the smallest.
 - **Terrain:** grass, forests, rivers with fords, and an inland sea on Medium and Large maps. It also includes shoals, which are endless fishing spots.
