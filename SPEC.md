@@ -111,6 +111,7 @@ Villagers are a random mix of women and men. Which one each villager is comes fr
 | School | 300 | 160 wood | Studies and the next age |
 | Hospital | 320 | 150 wood, 50 gold | Bronze Age; units heal (see Healing) |
 | House | see Housing | see Housing | Room for your population |
+| Monument | 500 | 300 wood, 150 gold | Copper Age, after Burial rites; built only by priests, up to 3 (see Monuments) |
 | Airport | 500 | 250 wood, 100 gold | Flight Age; aircraft and the satellite |
 | Teleporter | 300 | 150 wood, 150 gold | Interstellar; units step between pads |
 
@@ -125,6 +126,12 @@ The Town Center houses 10. Each finished house adds room, up to the overall maxi
 | Apartment block | Industrial | 20 | 120 wood, 40 gold | 420 |
 | Arcology | Space | 40 | 200 wood, 120 gold | 600 |
 
+### Monuments
+Studying **Burial rites** at the Temple (Copper Age) lets priests build monuments. Select priests and choose Monument; only priests can build one, and villagers can't help. A tribe can have up to 3.
+- Soldiers and buildings within 140 px of a finished monument get +15% max health. Embalming adds 10% more, and Ancestor worship makes the area 40% wider.
+- Its look follows the age: standing stones (Copper and Bronze), a ziggurat (Iron and Writing), an obelisk (Enlightenment and Industrial), a statue (Steam and Flight) and a memorial spire of light (Space and Interstellar).
+- Computer tribes build them too.
+
 ### Town Center shield
 From the Steam Age, a Town Center can raise a **reflective shield** (200 wood, 300 gold, 30 s) from its panel. Satellite beams bounce off a shielded Town Center, and bombs do half damage to it. Temples always take half damage from beams and bombs.
 
@@ -132,6 +139,8 @@ From the Steam Age, a Town Center can raise a **reflective shield** (200 wood, 3
 - Choosing a building shows its outline straight away at a suggested spot in front of the village.
 - Drag the outline to move it, then tap **Build here**.
 - Fences can run all the way to the edge of the map.
+- A fence line snaps to the map grid: a straight row, or one straight run plus a single corner (an L). Every piece touches the next along a side, so there are no diagonal gaps.
+- A fence is all or nothing: if any piece shows red (blocked) or there isn't wood for the whole line, nothing is built.
 - No building can cover a relic.
 
 ### Construction
@@ -175,6 +184,16 @@ The eleven ages are: Stone, Copper, Bronze, Iron, Writing, Enlightenment, Indust
   - **Interstellar (10):**
     - the satellite: a light beam that destroys any target, recharging every 90 s, and shows the whole map. Exceptions: an unshielded Town Center or a temple loses half its health, and a shielded Town Center reflects the beam;
     - teleporter pads and a Teleport button with a 60 s recharge. Teleport sends the selected units only onto one of your own finished pads: tap the pad you want. The button is greyed out until you have a pad, and tapping open ground keeps it waiting for a pad.
+
+### Optional studies
+These don't count toward the 3 per age. Each building studies one thing at a time, from the study's age onward.
+
+| Where | Studies (age, bonus) |
+|---|---|
+| Temple | Burial rites (Copper: monuments) · Embalming (Bronze: monuments +10% health) · Ancestor worship (Writing: monuments reach 40% further) |
+| Hospital | Herbal remedies (Bronze: hospitals reach 30% further) · Surgery (Iron: heal 25% faster) · Quarantine (Writing: villagers resist conversion 25% longer) · Vaccines (Industrial: villagers +20% health) · Antibiotics (Steam: soldiers +15% health) · Nanomedicine (Space: heal anywhere twice as fast) |
+| Storehouse | Animal husbandry (Stone: farms +10%) · Pickling (Copper: carry 3 more food) · Milling (Bronze: farms +15%) · Irrigation (Iron: farms +15%) · Crop rotation (Writing: farms +15%) · Selective breeding (Enlightenment: farmers 20% faster) · Canning (Industrial: carry 5 more food) · Tractors (Steam: farmers 30% faster) · Crop dusting (Flight: farms +20%) · Greenhouses (Space: farms +25%) · Synthetic food (Interstellar: all food +25%) |
+| Dock | Fishing nets (Copper: catch 20% faster) · Fish farming (Writing: boats carry 5 more) · Trawlers (Steam: catch 30% faster) · Sonar (Space: catch 25% faster) |
 
 ### Air rules
 - Only jets can hit aircraft, plus watchtowers from the Flight Age on.
