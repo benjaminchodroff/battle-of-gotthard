@@ -179,13 +179,13 @@ function trainSpecial(b,quiet,k){
     if(studying(o,k))return say('Your tribe is already studying '+s.name);
     if(b.q.length)return say('This '+ST[b.k].name.toLowerCase()+' is busy');
     if(!canPay(o,s.cost))return say(s.name+' needs '+costTxt(s.cost));
-    pay(o,s.cost);b.q.push(k);return true}
+    if(!aiPays(o))return false;pay(o,s.cost);b.q.push(k);return true}
   if(s.upg){
     if((G.age[o]||0)<(s.age||0))return say(s.name+' needs the '+AGES[s.age]+' Age');
     if(b.q.length)return say('Already upgrading');
     if(k==='shield'&&b.shield)return say('This Town Center already has a shield');
     if(!canPay(o,s.cost))return say(s.name+' needs '+costTxt(s.cost));
-    pay(o,s.cost);b.q.push(k);return true}
+    if(!aiPays(o))return false;pay(o,s.cost);b.q.push(k);return true}
   return null;
 }
 // a finished queue item; true when handled here

@@ -306,7 +306,7 @@ function renderPrompts(){
   el.hidden=!list.length;
   el.innerHTML=list.map(p=>{const n=TNAME[p.a],m=TNAME[p.b],left=Math.max(0,Math.ceil(p.until-G.t));let t='',b='';
     const B=(ch,label,amt,dis)=>`<button data-pid="${p.id}" data-ch="${ch}" data-amt="${amt||0}" ${dis?'disabled':''}>${label}</button>`;
-    if(p.kind==='ask'){t=`The <b style="color:${TEAM[p.a][0]}">${n}</b> tribe is about to declare war! Pay <b>${p.amt} gold</b> to keep the peace?`;b=B('pay','Pay '+p.amt,0,g<p.amt)+B('no','Refuse')}
+    if(p.kind==='ask'){t=`The <b style="color:${TEAM[p.a][0]}">${n}</b> tribe demands <b>${p.amt} gold</b> in tribute. Refuse, and they may declare war.`;b=B('pay','Pay '+p.amt,0,g<p.amt)+B('no','Refuse')}
     else if(p.kind==='offer'){t=`The <b style="color:${TEAM[p.b][0]}">${m}</b> tribe offers <b>${p.amt} gold</b> to avoid war.`;b=B('accept','Accept')+B('no','Declare war')}
     else if(p.kind==='plea'){t=`The <b style="color:${TEAM[p.a][0]}">${n}</b> tribe is about to declare war. Offer them tribute?`;b=[TRIB].map(a=>B('offer',a+' gold',a,g<a)).join('')+B('no','No')}
     else if(p.kind==='demand'){t=`The <b style="color:${TEAM[p.a][0]}">${n}</b> tribe demands <b>${p.amt} gold</b>.`;b=B('pay','Pay',0,g<p.amt)+B('no','Refuse')}

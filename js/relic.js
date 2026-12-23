@@ -14,13 +14,14 @@ function placeRelicFor(t){
   {
     const b=G.bases[t];
     for(let tries=0;tries<200;tries++){
-      const a=Math.random()*6.283,r=185+Math.random()*80,x=b[0]+Math.cos(a)*r,y=b[1]+Math.sin(a)*r;
+      const a=Math.random()*6.283,r=150+Math.random()*250,x=b[0]+Math.cos(a)*r,y=b[1]+Math.sin(a)*r;   // a random distance and direction
       if(x<40||y<40||x>MW-40||y>MW-40)continue;
       const tx=tileOf(x),ty=tileOf(y);let ok=true;
       for(let j=-2;j<=2&&ok;j++)for(let i=-2;i<=2;i++){const q=tile[(ty+j)*N+tx+i];if(q!==0){ok=false;break}}
       if(!ok)continue;
       if(G.ents.some(e=>(isB(e)||isR(e))&&D(e.x,e.y,x,y)<30))continue;
-      if(G.tribes.some(o=>D(x,y,G.bases[o][0],G.bases[o][1])<170))continue;
+      if(G.tribes.some(o=>o!==t&&D(x,y,G.bases[o][0],G.bases[o][1])<200))continue;
+      if(G.deco&&decoAt(tileOf(x),tileOf(y)))continue;
       G.relics.push({id:G.relics.length,o:t,x:Math.round(x),y:Math.round(y),found:{}});break;
     }
   }
@@ -64,18 +65,33 @@ function zapCheck(u){
   tell(T.o,'A '+TNAME[u.o]+' priest called down lightning on your '+(ST[T.k].name||'unit').toLowerCase()+'!');
 }
 const hitMark=(T,by)=>{if(T&&by){T.hitBy=by.id;T.hitT=G.t}};
-// computer tribes send a spare priest looking for their relic, then build a temple beside it
+// Computer tribes search for their relic like a player would: a spare priest walks to unexplored ground
+// near the village in widening loops. The computer never reads where the relic is until one of its
+// priests has actually found it (then it builds a temple beside it).
 function relicAI(){
+  const SEARCH={easy:40,normal:24,hard:14};
   for(const t of G.tribes){
     if(G.humans[t]||G.dead[t]||!G.ai[t])continue;
-    const A=G.ai[t];if(G.t<(A.relicAt||0))continue;A.relicAt=G.t+20;
-    const r=G.relics.find(q=>q.o===t);if(!r)continue;
-    if(!r.found[t]){
-      const p=G.ents.find(e=>e.k==='pri'&&e.o===t&&alive(e)&&(!e.cmd||e.cmd.t==='move'));
-      if(p){const a=Math.random()*6.283;p.cmd={t:'move',x:r.x+Math.cos(a)*25,y:r.y+Math.sin(a)*25}}
-    }else if(!G.magic[t]&&!G.ents.some(e=>e.k==='temple'&&e.o===t&&D(e.x,e.y,r.x,r.y)<=RELIC_TEMPLE)&&G.res[t].w>=200){
-      const b=spiralB('temple',t,r.x+20,r.y+20,5);
-      if(b&&D(b.x,b.y,r.x,r.y)<=RELIC_TEMPLE){
+    const A=G.ai[t];if(G.t<(A.relicAt||0))continue;A.relicAt=G.t+(SEARCH[G.diff]||24)*(.8+Math.random()*.4);
+    const mine=G.relics.find(q=>q.o===t),known=G.relics.find(q=>q.found[t]);
+    if(!known){
+      if(typeof aiSpend==='function'&&!aiSpend(t))continue;
+      const p=G.ents.find(e=>e.k==='pri'&&e.o===t&&alive(e)&&(!e.cmd||e.cmd.t==='move'));if(!p)continue;
+      const b=G.bases[t],ex=EXP&&EXP[t];A.sr=A.sr||150;A.sa=A.sa??Math.random()*6.283;
+      let goal=null;
+      for(let k=0;k<24&&!goal;k++){
+        A.sa+=0.5+Math.random()*.3;if(A.sa>6.283*(1+Math.floor(A.sr/150))){A.sr=Math.min(450,A.sr+70)}
+        const x=b[0]+Math.cos(A.sa)*A.sr,y=b[1]+Math.sin(A.sa)*A.sr;
+        if(x<20||y<20||x>MW-20||y>MW-20||tile[tileOf(y)*N+tileOf(x)]>=2)continue;
+        if(!ex||!ex[tileOf(y)*N+tileOf(x)])goal=[x,y];
+      }
+      if(!goal){A.sr=Math.min(450,A.sr+70);continue}
+      p.cmd={t:'move',x:goal[0],y:goal[1]};continue;
+    }
+    if(!G.magic[t]&&!G.ents.some(e=>e.k==='temple'&&e.o===t&&D(e.x,e.y,known.x,known.y)<=RELIC_TEMPLE)&&G.res[t].w>=200){
+      if(typeof aiSpend==='function'&&!aiSpend(t))continue;
+      const b=spiralB('temple',t,known.x+20,known.y+20,5);
+      if(b&&D(b.x,b.y,known.x,known.y)<=RELIC_TEMPLE){
         G.ents.filter(v=>v.k==='vil'&&v.o===t&&alive(v)&&(!v.cmd||v.cmd.t==='gather')).sort((a,c)=>D(a.x,a.y,b.x,b.y)-D(c.x,c.y,b.x,b.y)).slice(0,3).forEach(v=>v.cmd={t:'build',id:b.id});
       }else if(b){b.hp=0;gridDirty=true}
     }
