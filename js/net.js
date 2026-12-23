@@ -76,6 +76,28 @@ const newCode=()=>Array.from({length:4},()=>CODE_CH[Math.random()*CODE_CH.length
 function myDevice(){let t='';try{t=localStorage.getItem('bog-device');if(!t){t=Math.random().toString(36).slice(2,12);localStorage.setItem('bog-device',t)}}catch(e){t=t||Math.random().toString(36).slice(2,12)}return t}
 const vchan=send=>({readyState:'open',bufferedAmount:0,send,onopen:null,onmessage:null,onclose:null,close(){}});
 const inviteLink=()=>location.origin+location.pathname+'#'+NET.room;
+/* ---------- hosted online games are saved on the host's phone ---------- */
+// If the host's phone restarts or the app is closed, "Resume online game" on the home screen reopens the same
+// room; players rejoin their own tribes from their phones, and computers play their tribes until they do.
+const MP_SAVE='bog-mp-save';
+function mpSave(){
+  if(NET.role!=='host'||!NET.online||!G||G.over||!(NET.phase==='game'||NET.phase==='paused'))return;
+  try{fogSave();localStorage.setItem(MP_SAVE,JSON.stringify({G,cam,room:NET.room,gid:NET.gid,gname:NET.gname,settings:NET.settings,at:Date.now(),
+    peers:NET.peers.filter(p=>!p.kicked).map(p=>({tribe:p.tribe,name:p.name,device:p.device}))}))}catch(e){logErr&&logErr(e)}
+}
+setInterval(mpSave,20000);
+function mpSaved(){try{const d=JSON.parse(localStorage.getItem(MP_SAVE)||'null');return d&&d.G&&!d.G.over&&Date.now()-d.at<7*86400000?d:null}catch(e){return null}}
+function resumeOnline(){
+  const d=mpSaved();if(!d||!restoreG(d)){msg('That saved game could not be opened');try{localStorage.removeItem(MP_SAVE)}catch(e){}intro();return}
+  buildTerrain();
+  keepAwake();NET.role='host';NET.online=true;NET.chat=[];ME='p';NET.room=d.room;NET.gid=d.gid;NET.gname=d.gname||'';NET.region='';
+  NET.settings={...(d.settings||{})};NET.lastAct=NET.lastUse=Date.now();NET.last=new Map();NET.ev=[];
+  NET.peers=(d.peers||[]).map(p=>({...p,connected:false,ever:true,everOn:true,botTaken:true,ready:false}));
+  for(const p of NET.peers)botTakeover(p.tribe,true);
+  NET.phase='paused';NET.reason='Game restored';
+  sysChat('Game restored. Players can rejoin from their phones; computers play their tribes until they do.');
+  relayHostConnect(0);showLobby();ui(true);drawMini();
+}
 function myGames(){try{const live=new Set((NET.games||[]).map(g=>g.code));return JSON.parse(localStorage.getItem('bog-mygames')||'[]').filter(g=>live.has(g.code)||Date.now()-g.at<3600000)}catch(e){return[]}}
 function rememberGame(code,name){try{const l=myGames().filter(g=>g.code!==code);l.unshift({code,name:name||code,at:Date.now()});localStorage.setItem('bog-mygames',JSON.stringify(l.slice(0,6)))}catch(e){}}
 function hostOnline(){
@@ -165,6 +187,7 @@ function guestAway(until){
   tick();NET.awayT=setInterval(tick,1000);
 }
 function gameClosed(text){
+  try{if(NET.role==='host')localStorage.removeItem(MP_SAVE)}catch(e){}
   NET.closedShown=true;clearInterval(NET.awayT);running=false;releaseWake();
   const w=NET.ws;NET.ws=null;try{w&&w.close()}catch(e){}
   NET.role=null;NET.online=false;NET.peers=[];NET.hostPeer=null;NET.phase=null;ME='p';
@@ -331,14 +354,31 @@ function ser(e){
   return o;
 }
 function meta(){return{seed:G.seed,N:G.N,foes:G.foes,sea:G.sea,diff:G.diff,tribes:G.tribes,bases:G.bases,humans:G.humans,size:OPT.size}}
+// World updates to guests, kept small:
+// - each guest only gets the units its tribe can see (plus its own, every explored building and the map's resources),
+// - only entities that changed since that guest's last update,
+// - and only the shared fields (resources, wars, studies…) that changed.
 function sendFrames(force){
-  const cur=new Map();for(const e of G.ents)cur.set(e.id,JSON.stringify(ser(e)));
-  const ch=[],rm=[];for(const [id,s] of cur)if(NET.last.get(id)!==s)ch.push(s);for(const id of NET.last.keys())if(!cur.has(id))rm.push(id);
-  const base={T:Math.round(G.t*100)/100,res:G.res,war:G.war,dead:G.dead,humans:G.humans,over:G.over||null,age:G.age,rel:G.rel,pend:G.pend,sat:G.sat,tpt:G.tpt,tech:G.tech,tribes:G.tribes,bases:G.bases,relics:G.relics,magic:G.magic,ev:NET.ev};
-  const full='{"t":"full","m":'+JSON.stringify(meta())+',"s":'+JSON.stringify({...base,ev:[]})+',"e":['+[...cur.values()].join(',')+']}';
-  const delta='{"t":"s","s":'+JSON.stringify(base)+',"e":['+ch.join(',')+'],"rm":'+JSON.stringify(rm)+'}';
-  for(const p of NET.peers){if(!p.connected)continue;if(p.needFull){p.needFull=false;p.awaitAck=true;rawSendStr(p,full)}else if(!force)rawSendStr(p,delta)}
-  NET.last=cur;NET.ev=[];
+  const all=new Map(),strs=new Map();for(const e of G.ents){all.set(e.id,e);strs.set(e.id,JSON.stringify(ser(e)))}
+  const fields={T:Math.round(G.t*100)/100,res:G.res,war:G.war,dead:G.dead,humans:G.humans,over:G.over||null,age:G.age,rel:G.rel,pend:G.pend,sat:G.sat,tpt:G.tpt,tech:G.tech,tribes:G.tribes,bases:G.bases,relics:G.relics,magic:G.magic};
+  const fstr={};for(const k in fields)fstr[k]=JSON.stringify(fields[k]===undefined?null:fields[k]);
+  const lastF=NET.lastF||{},chF={T:fields.T};for(const k in fstr)if(k!=='T'&&lastF[k]!==fstr[k])chF[k]=fields[k];
+  // guests always need these each update (cheap, and older guests expect them)
+  chF.res=fields.res;chF.war=fields.war;chF.dead=fields.dead;chF.humans=fields.humans;chF.ev=NET.ev;
+  const m=JSON.stringify(meta());
+  for(const p of NET.peers){
+    if(!p.connected)continue;
+    const t=p.tribe,seeAll=G.dead[t]||G.over,sees=e=>seeAll||e.o===t||e.o==='n'||(isB(e)?expTo(t,e):visTo(t,e));
+    const cur=new Map();for(const [id,e] of all)if(sees(e))cur.set(id,strs.get(id));
+    if(p.needFull){p.needFull=false;p.awaitAck=true;p.last=cur;rawSendStr(p,'{"t":"full","m":'+m+',"s":'+JSON.stringify({...fields,ev:[]})+',"e":['+[...cur.values()].join(',')+']}');continue}
+    if(force)continue;
+    const last=p.last||new Map(),ch=[],rm=[];
+    for(const [id,str] of cur)if(last.get(id)!==str)ch.push(str);
+    for(const id of last.keys())if(!cur.has(id))rm.push(id);
+    rawSendStr(p,'{"t":"s","s":'+JSON.stringify(chF)+',"e":['+ch.join(',')+'],"rm":'+JSON.stringify(rm)+'}');
+    p.last=cur;
+  }
+  NET.lastF=fstr;NET.last=strs;NET.ev=[];
 }
 function rawSendStr(peer,s){const dc=peer.dc;if(!dc||dc.readyState!=='open')return;try{if(s.length<15000){dc.send(s);return}
   const id=Math.random().toString(36).slice(2,8),n=Math.ceil(s.length/15000);for(let i=0;i<n;i++)dc.send(JSON.stringify({t:'ck',id,n,i,d:s.slice(i*15000,(i+1)*15000)}))}catch(e){}}
@@ -392,7 +432,7 @@ function loadFull(d){
   NET.sendHost({t:'gotfull'}); // confirm the world arrived (start handshake)
 }
 function applySnap(s,list,rm){
-  G.t=Math.max(G.t,s.T);G.res=s.res;G.war=s.war;G.dead=s.dead;G.humans=s.humans;if(s.age)G.age=s.age;if(s.rel)G.rel=s.rel;if(s.pend)G.pend=s.pend;if(s.sat)G.sat=s.sat;if(s.tpt)G.tpt=s.tpt;if(s.relics)G.relics=s.relics;if(s.tribes)G.tribes=s.tribes;if(s.tech)G.tech=s.tech;if(s.bases)G.bases=s.bases;if(s.magic)G.magic=s.magic;
+  G.t=Math.max(G.t,s.T);if(s.res)G.res=s.res;if(s.war)G.war=s.war;if(s.dead)G.dead=s.dead;if(s.humans)G.humans=s.humans;if(s.age)G.age=s.age;if(s.rel)G.rel=s.rel;if(s.pend)G.pend=s.pend;if(s.sat)G.sat=s.sat;if(s.tpt)G.tpt=s.tpt;if(s.relics)G.relics=s.relics;if(s.tribes)G.tribes=s.tribes;if(s.tech)G.tech=s.tech;if(s.bases)G.bases=s.bases;if(s.magic)G.magic=s.magic;
   for(const raw of list){const o=typeof raw==='string'?JSON.parse(raw):raw;let e=M.get(o.id);
     if(!e){e={id:o.id,k:o.k,o:o.o,x:o.x,y:o.y,cmd:null,cd:0};G.ents.push(e);M.set(e.id,e);if(isB(e))gridDirty=true}
     e.o=o.o;e.nx=o.x;e.ny=o.y;e.hp=o.hp;e.mhp=o.mh||0;if(o.a!=null)e.amt=o.a;if(o.v!=null)e.v=o.v;
@@ -432,6 +472,7 @@ function hostLost(){
   $('rj').onclick=()=>{NET.phase='join';showJoin(true)};$('lv').onclick=()=>leaveMp();
 }
 function leaveMp(){
+  try{if(NET.role==='host')localStorage.removeItem(MP_SAVE)}catch(e){} // leaving on purpose: nothing to resume
   clearInterval(NET.awayT);if(NET.role==='host'&&NET.online&&NET.ws&&NET.ws.readyState===1){try{NET.ws.send('!close')}catch(e){}}
   const w=NET.ws;NET.ws=null;NET.online=false;NET.wsOk=false;try{w&&w.close()}catch(e){}
   try{NET.hostPeer&&NET.hostPeer.pc&&NET.hostPeer.pc.close()}catch(e){}
