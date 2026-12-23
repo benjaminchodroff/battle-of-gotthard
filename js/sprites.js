@@ -91,7 +91,8 @@ function extrasBy(x,y,h,hg,top,st,tc,b,c){
 
 /* ---------- buildings ---------- */
 function drawB(b){
-  if(AIRB[b.k]&&b.done)return AIRB[b.k](b);   // airports and teleporters show the usual scaffolding until finished
+  if(AIRB[b.k]&&b.done)return AIRB[b.k](b);
+  if(typeof TECHB!=='undefined'&&TECHB[b.k]&&b.done){TECHB[b.k](b);return}   // houses and hospitals   // airports and teleporters show the usual scaffolding until finished
   const tc=TEAM[b.o],x=b.x,y=b.y,h=half(b)-1.5,prog=b.done?1:b.bp/ST[b.k].bt,ag=ageOf(b.o),st=AST[Math.min(10,ag)];
   const [sx,sy]=iso(x,y);
   if(b.k!=='fence')poly(corners(x+3,y+5,h+1),'rgba(0,0,0,.2)');
@@ -111,6 +112,7 @@ function drawB(b){
     const tt=roofBy(tx,ty,5,46,14,st,tc,st.wall[0],ag);flag(tt[0],tt[1],tc,b.id);
     const c=walls(x,y,h,24,st,ag);windows(c,24,st,tc,[[.12,.72],[.15,.45,.75]]);door(c,24,st);
     const top=roofBy(x,y,h,24,22,st,tc,st.wall[0],ag);extrasBy(x,y,h,24,top,st,tc,b,c);
+    if(b.shield&&typeof drawShield==='function')drawShield(b);
   }else if(b.k==='barracks'){
     poly(corners(x,y,h+1),plinth);
     const c=walls(x,y,h,16,st,ag);door(c,16,st,.36,.64);windows(c,16,st,tc,[[.12],[.2,.7]]);
@@ -269,6 +271,9 @@ function drawShip(u){
 /* ---------- people ---------- */
 const VIL=[['#8a6a45','#6f5435',null],['#b98a4e','#9b7240','straw'],['#c49a5a','#a07a42','straw'],['#9c7a52','#7d6040','straw'],['#ece6d6','#cfc6b2','none'],
   ['#6b4a3a','#553a2d','tricorn'],['#3e5a7a','#2f4560','cap'],['#5a4a3a','#463a2d','goggles'],['#c7b27a','#a8945e','hard'],['#e8eef3','#c7ced5','visor'],['#2b313c','#1f242c','glowvisor']];
+// villagers are a random mix of women and men (picked from the unit's id, so every phone agrees)
+const isFem=u=>((Math.imul(u.id+1,2654435761)>>>0)>>>7)%2===1;
+const HAIR=['#3a2416','#6b4423','#1f1a17','#a8743c','#c99a5a','#4a2a1a'];
 function drawU(u){
   const tc=TEAM[u.o],f=u.face||1,[sx,sy]=iso(u.x,u.y),w=u.mv?Math.sin(G.t*13+u.id):0,bob=u.mv?Math.abs(w)*.8:0,ag=Math.min(10,ageOf(u.o));
   ell(sx+1,sy,5,2,'rgba(0,0,0,.28)');
@@ -277,18 +282,21 @@ function drawU(u){
   const skin=ag>=9?null:'#e7b88a';
   const head=y=>{if(!skin){circ(0,y,2.8,ag>=10?'#2b313c':'#f2f5f8');ctx.fillStyle=ag>=10?tc[0]:'#5aa9e6';ctx.beginPath();ctx.ellipse(.9,y,1.7,1.2,0,0,7);ctx.fill();return}circ(0,y,2.6,'#e7b88a');circ(1,y+.3,2,'#d9a678');circ(-.3,y-.2,2.2,'#eec29a')};
   if(u.k==='vil'){
-    const [c1,c2,hat]=VIL[ag];
-    legs(ag>=6?'#2f3a48':'#4a3524');
+    const [c1,c2,hat]=VIL[ag],fem=isFem(u),hair=HAIR[(u.id>>>1)%HAIR.length];
+    if(fem&&ag<6){const sw=w*.8;poly([[-3.2,-6],[3.2,-6],[4.4+sw,-.6],[-4.4+sw,-.6]],ag>=4?'#7a5a8a':'#6a4a32');line(-1.2,-1,-1.2+w*1.2,0,'#4a3524',1.4);line(1.2,-1,1.2-w*1.2,0,'#4a3524',1.4)}
+    else legs(ag>=6?'#2f3a48':'#4a3524');
     if(u.carry){ctx.fillStyle=RESC[u.carry.r];ctx.fillRect(-6.5,-12,3.4,4.6)}
     ctx.fillStyle=c1;ctx.beginPath();ctx.roundRect(-3.6,-12.5,7.2,8.5,2.5);ctx.fill();ctx.fillStyle=c2;ctx.fillRect(.6,-12,3,7.5);
     ctx.fillStyle=tc[0];ctx.fillRect(-3.6,-8,7.2,1.7);
+    if(fem&&skin){ctx.fillStyle=hair;ctx.beginPath();ctx.ellipse(-.9,-13.6,2.9,4,0,0,7);ctx.fill()}   // long hair behind the head
     head(-15);
+    if(fem&&skin){ctx.fillStyle=hair;ctx.beginPath();ctx.arc(0,-15.6,2.8,Math.PI*1.05,Math.PI*1.95);ctx.fill()}
     if(hat==='straw'){ell(0,-16.6,4.4,1.4,'#d8b75d');circ(0,-17.3,2.1,'#e2c46c')}
     else if(hat==='tricorn'){poly([[-4,-16.5],[0,-19.5],[4,-16.5],[0,-17.2]],'#222')}
     else if(hat==='cap'){ctx.fillStyle=c2;ctx.beginPath();ctx.arc(0,-16.4,2.7,Math.PI,0);ctx.fill();ctx.fillRect(0,-16.6,3.6,.9)}
     else if(hat==='goggles'){ctx.fillStyle='#5a4a3a';ctx.beginPath();ctx.arc(0,-16.4,2.7,Math.PI,0);ctx.fill();circ(1.4,-15.6,1,'#c79a3a')}
     else if(hat==='hard'){ctx.fillStyle='#f2c230';ctx.beginPath();ctx.arc(0,-16.2,3,Math.PI,0);ctx.fill();ctx.fillRect(-3.6,-16.4,7.2,.9)}
-    else if(hat===null){ctx.fillStyle='#4a3020';ctx.beginPath();ctx.arc(0,-16,2.7,Math.PI,0);ctx.fill()}
+    else if(hat===null&&!fem){ctx.fillStyle='#4a3020';ctx.beginPath();ctx.arc(0,-16,2.7,Math.PI,0);ctx.fill()}
     const toolCol=ag===0?'#8d8a82':ag<=2?'#c8733a':'#bbb';
     if(u.work){const a=Math.sin(G.t*13+u.id)*.9-.3;ctx.save();ctx.translate(3,-9);ctx.rotate(a);line(0,0,6,0,ag>=8?'#e04a3a':'#6b4a2a',1.2);ctx.fillStyle=ag>=9?tc[0]:toolCol;ctx.fillRect(5,-1.8,1.8,3.6);ctx.restore()}
     else if(skin)circ(3.2,-8,1.2,skin);else circ(3.2,-8,1.2,'#c7ced5');
