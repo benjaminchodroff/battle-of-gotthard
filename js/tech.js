@@ -209,7 +209,7 @@ function aiTech(o,A,R,df,b,toC,assign,has2){
   // optional studies at the storehouse, dock and hospital when there is plenty to spare
   if(R.f>900&&R.w>500&&Math.random()<.3)for(const at of ['store','dock','hosp','temple']){const k=extrasFor(o,at)[0],bl=has2(at).find(x=>x.done&&!x.q.length);if(k&&bl&&canPay(o,ST[k].cost)&&!studying(o,k)){trainSpecial(bl,1,k);break}}
   // priests raise monuments once Burial rites is studied
-  if(!b&&has(o,'burial')&&monumentsOf(o)<MONUMENT_MAX&&R.w>=ST.monument.cost.w+100&&R.g>=ST.monument.cost.g+60&&Math.random()<.15){
+  if(!b&&has(o,'burial')&&monumentsOf(o)<MONUMENT_MAX&&R.w>=monumentCost(o).w+100&&R.g>=monumentCost(o).g+60&&Math.random()<.15){
     const ps=G.ents.filter(e=>e.o===o&&e.k==='pri'&&alive(e)&&!e.cmd);
     if(ps.length){const a=Math.random()*6.28,p=toC(Math.cos(a)*60,Math.sin(a)*60),m=spiralB('monument',o,p[0],p[1]);if(m){ps.slice(0,2).forEach(q=>q.cmd={t:'build',id:m.id});b=m}}}
   // keep a few spare places in the houses
@@ -274,6 +274,8 @@ function drawShield(b){
 /* ---- monuments: built by priests after Burial rites; soldiers and buildings nearby get more health ---- */
 ST.monument={hp:500,n:2,b:1,cost:{w:300,g:150},bt:40,age:1,name:'Monument',req:'burial'};
 const MONUMENT_MAX=3,MON_RANGE=140;
+// 300 wood and 150 gold in the Copper Age, a quarter more for each age after that
+const monumentCost=o=>{const f=1+.25*Math.max(0,(G.age[o]||1)-1),r=v=>Math.round(v*f/10)*10;return{w:r(ST.monument.cost.w),g:r(ST.monument.cost.g)}};
 const monumentsOf=o=>G.ents.filter(e=>e.o===o&&e.k==='monument'&&alive(e)).length;
 const monBoost=o=>1+.15+(has(o,'embalming')?.1:0);
 // once a second: soldiers and buildings near one of their tribe's finished monuments get the bonus max health

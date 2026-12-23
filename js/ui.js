@@ -135,17 +135,17 @@ function suggestGhost(){
   for(let dy=-12;dy<=12;dy++)for(let dx=-12;dx<=12;dx++){const tx=t0+dx,ty=u0+dy;if(!validB(placing,tx,ty))continue;
     const s=Math.hypot(dx,dy)-.7*(dx+dy)+(dx+dy<2?6:0);if(s<bs){bs=s;best=[tx,ty]}}
   if(!best){ghost=null;return}
-  const [tx,ty]=best;ghost=placing==='fence'?{start:[tx,ty],tx,ty,tiles:[[tx,ty,true]],ok:true,hint:1}:{tx,ty,ok:canPay(ME,ST[placing].cost)};
+  const [tx,ty]=best;ghost=placing==='fence'?{start:[tx,ty],tx,ty,tiles:[[tx,ty,true]],ok:true,hint:1}:{tx,ty,ok:canPay(ME,bcost(placing,ME))};
 }
 // villagers sent to build are busy: drop them from the selection so the next tap starts fresh
 function busy(ids){if(ids.length){sel=sel.filter(id=>!ids.includes(id));msg(ids.length===1?'Villager is on the way to build':ids.length+' villagers are on the way to build')}ui(true)}
 function placeGhost(){
   if(!placing||!ghost||placing==='fence')return;
   if(ghost.ok){const n=ST[placing].n,vs=selU().filter(e=>e.k===(placing==='monument'?'pri':'vil')).map(e=>e.id);issue({a:'place',k:placing,tx:ghost.tx,ty:ghost.ty,vils:vs});ping((ghost.tx+n/2)*TS,(ghost.ty+n/2)*TS,'#fff');placing=null;ghost=null;busy(vs)}
-  else msg(canPay(ME,ST[placing].cost)?"Can't build there, try open ground":'Not enough resources');
+  else msg(canPay(ME,bcost(placing,ME))?"Can't build there, try open ground":'Not enough resources');
 }
 function updGhost(cx,cy){const [sx,sy]=toIso(cx,cy),[x,y]=unIso(sx,sy),[tx,ty]=tileFor(placing,x,y);if(placing==='fence'){const st=ghost&&ghost.start||[tx,ty];let w=G.res[ME].w;const tiles=lineTiles(st,[tx,ty]).slice(0,40).map(([a,b])=>{const ok=validB('fence',a,b)&&w>=5;if(ok)w-=5;return[a,b,ok]});ghost={start:st,tx,ty,tiles,ok:tiles.length&&tiles.every(t=>t[2])};return}
-  ghost={tx,ty,ok:validB(placing,tx,ty)&&canPay(ME,ST[placing].cost)}}
+  ghost={tx,ty,ok:validB(placing,tx,ty)&&canPay(ME,bcost(placing,ME))}}
 cv.addEventListener('pointerdown',ev=>{
   if(!running)return;
   // a new first finger means every earlier finger is gone: drop any that never reported lifting,
@@ -187,7 +187,7 @@ function endPtr(ev){
         if(!ghost.ok&&ghost.tiles.length){msg(G.res[ME].w<ghost.tiles.length*5?'Not enough wood for the whole fence ('+ghost.tiles.length*5+' wood)':'Part of that fence is blocked (red), so nothing was built. Draw it again.');ghost=null;return}
         if(t.length){const vs=selU().filter(e=>e.k==='vil').map(e=>e.id);issue({a:'fence',tiles:t,vils:vs});placing=null;ghost=null;busy(vs)}else msg("Can't build a fence there")}
       else if(ghost.ok){const n=ST[placing].n,vs=selU().filter(e=>e.k===(placing==='monument'?'pri':'vil')).map(e=>e.id);issue({a:'place',k:placing,tx:ghost.tx,ty:ghost.ty,vils:vs});ping((ghost.tx+n/2)*TS,(ghost.ty+n/2)*TS,'#fff');placing=null;ghost=null;busy(vs)}
-      else msg(canPay(ME,ST[placing].cost)?"Can't build there, try open ground":'Not enough resources');
+      else msg(canPay(ME,bcost(placing,ME))?"Can't build there, try open ground":'Not enough resources');
       ui(true);
     }
   }
@@ -229,7 +229,7 @@ function ui(force){
   if(focusT&&(G.dead[focusT]||ents.length))focusT=null;
   renderPrompts();
   const btn=(a,label,sub,cls,ic)=>`<button data-a="${a}" class="${cls||''}" aria-label="${label}">${ic||''}<span>${label}</span>${sub?`<small>${sub}</small>`:''}</button>`;
-  const bb=k=>btn('build:'+k,SHORT[k]||ST[k].name,costHtml(ST[k].cost),'main'+(canPay(ME,ST[k].cost)?'':' no'),iconImg(k));
+  const bb=k=>btn('build:'+k,SHORT[k]||ST[k].name,costHtml(bcost(k,ME)),'main'+(canPay(ME,bcost(k,ME))?'':' no'),iconImg(k));
   if(placing){
     txt=placing==='fence'?'Drag along the ground to draw a fence line (5 wood per piece), then lift your finger':'Drag to position the '+ST[placing].name.toLowerCase()+', lift your finger to place it';
     if(placing!=='fence'&&ghost&&ghost.ok)txt='Drag to move the '+ST[placing].name.toLowerCase()+' or tap Build here';
