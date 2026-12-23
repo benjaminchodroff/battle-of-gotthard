@@ -39,6 +39,7 @@ Battle of Gotthard is a real-time strategy game for phones, with an isometric vi
 - Autosave is stored in `localStorage` under `bog-save-v1`, together with the camera, the selection and the fog of war.
 - "Save & exit" saves and returns to the home screen, where **Resume battle** continues the game.
 - The game pauses itself and mutes the music when the app loses focus (backgrounded, tab switched, or the phone locked).
+- **Saved games:** every single-player game saves itself. **Saved games** on the home screen lists them all (land, age, minutes played, difficulty, map size, date), each with **Play** and a **delete** button (tap twice to confirm). They're kept in the phone's IndexedDB storage, which has plenty of room; the game you're playing also keeps a quick crash-safe copy.
 - **Hosted online games** are saved on the host's phone every 20 seconds and when the app is left. If the phone restarts or the app is closed, **Resume online game** on the home screen reopens the same room, paused. Players rejoin their own tribes from their phones (through Your games), and computers play their tribes until they do. Leaving a game on purpose, the game ending, or the game being closed for disuse deletes the save. Saves older than 7 days are ignored.
 
 ## 3. Map
@@ -388,6 +389,7 @@ The host sends each guest about 8 updates a second. Each guest only gets:
 Resources, wars and fallen tribes are sent every time. A defeated guest gets everything. In a test at the start of a large game with 2 computer tribes, a guest received about 3 KB a second.
 
 ## 12. Audio
+- **Land music:** each land has its own soft loop that plays quietly during play and fades out behind menus. Europe: alphorn and accordion. Egypt: oud and frame drum in the Hijaz mode. India: tanpura drone, sitar and tabla. China: guzheng and bamboo flute on the pentatonic scale. Mexico: marimba, guitar strums and shaker. Each loop is composed in the browser the first time it's needed and then cached. **Game music** in the gear menu turns it off, separately from the menu music.
 - **Theme:** a modern synthwave track (112 BPM, A minor, 16 bars). It is pre-rendered in the browser with an OfflineAudioContext and cached in Cache Storage, so it never stutters.
 - **Sound effects:** arrows, clashes, chanting, building and crashes. Battle sounds are positional.
 
