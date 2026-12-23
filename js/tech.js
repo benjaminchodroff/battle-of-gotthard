@@ -44,11 +44,48 @@ const TECHS=[
   [10,'school','eshields','Energy shields','Buildings +25% health'],
   [10,'school','warp','Warp theory','Teleport recharges twice as fast']
 ];
+// optional studies: they don't count toward the 3 per age and can be studied any time from their age on
+const EXTRAS=[
+  [2,'hosp','herbal','Herbal remedies','Hospitals reach 30% further'],
+  [3,'hosp','surgery','Surgery','Units heal 25% faster'],
+  [4,'hosp','quarantine','Quarantine','Villagers resist conversion 25% longer'],
+  [6,'hosp','vaccines','Vaccines','Villagers +20% health'],
+  [7,'hosp','antibiotics','Antibiotics','Soldiers +15% health'],
+  [9,'hosp','nanomed','Nanomedicine','Units heal anywhere twice as fast'],
+  [0,'store','husbandry','Animal husbandry','Farms +10% food'],
+  [1,'store','pickling','Pickling','Villagers carry 3 more food'],
+  [2,'store','milling','Milling','Farms +15% food'],
+  [3,'store','irrigation','Irrigation','Farms +15% food'],
+  [4,'store','rotation','Crop rotation','Farms +15% food'],
+  [5,'store','breeding','Selective breeding','Farmers work 20% faster'],
+  [6,'store','canning','Canning','Villagers carry 5 more food'],
+  [7,'store','tractors','Tractors','Farmers work 30% faster'],
+  [8,'store','dusting','Crop dusting','Farms +20% food'],
+  [9,'store','greenhouse','Greenhouses','Farms +25% food'],
+  [10,'store','synthetic','Synthetic food','All food +25%'],
+  [1,'temple','burial','Burial rites','Priests can build monuments'],
+  [2,'temple','embalming','Embalming','Monuments give 10% more health'],
+  [4,'temple','ancestors','Ancestor worship','Monuments reach 40% further'],
+  [1,'dock','nets','Fishing nets','Fishing boats catch 20% faster'],
+  [4,'dock','fishfarm','Fish farming','Fishing boats carry 5 more fish'],
+  [7,'dock','trawlers','Trawlers','Fishing boats catch 30% faster'],
+  [9,'dock','sonar','Sonar','Fishing boats catch 25% faster']
+];
 const techKey=id=>'t_'+id;
 for(const [age,at,id,name,desc] of TECHS){
   const a=Math.min(age+1,MAXAGE),c=ageCost(a),r=v=>Math.max(10,Math.round(v/3/10)*10);
   ST[techKey(id)]={name,desc,study:1,age,at,id,cost:{f:r(c.f*(age>=10?1.4:1)),g:r(c.g*(age>=10?1.4:1))},t:Math.round(ageTime(a)/2)};
 }
+for(const [age,at,id,name,desc] of EXTRAS){
+  const c=ageCost(Math.max(1,Math.min(age+1,MAXAGE))),r=v=>Math.max(10,Math.round(v/5/10)*10);
+  ST[techKey(id)]={name,desc,study:1,opt:1,age,at,id,cost:at==='store'||at==='dock'?{f:r(c.f*.6),w:r(c.f*.6)}:{f:r(c.f),g:r(c.g)},t:Math.round(ageTime(Math.max(1,Math.min(age+1,MAXAGE)))/2)};
+}
+TRAIN.temple=[...TRAIN.temple,...EXTRAS.filter(t=>t[1]==='temple').map(t=>techKey(t[2]))];
+TRAIN.hosp=EXTRAS.filter(t=>t[1]==='hosp').map(t=>techKey(t[2]));
+TRAIN.store=EXTRAS.filter(t=>t[1]==='store').map(t=>techKey(t[2]));
+TRAIN.dock=[...(TRAIN.dock||[]),...EXTRAS.filter(t=>t[1]==='dock').map(t=>techKey(t[2]))];
+// optional studies this tribe could start now at this kind of building
+const extrasFor=(o,at)=>EXTRAS.filter(t=>t[1]===at&&t[0]<=(G.age[o]||0)&&!has(o,t[2])).map(t=>techKey(t[2]));
 const studiesOf=(age,at)=>TECHS.filter(t=>t[0]===age&&(!at||t[1]===at)).map(t=>techKey(t[2]));
 TRAIN.school=['age',...TECHS.filter(t=>t[1]==='school').map(t=>techKey(t[2]))];
 TRAIN.temple=['pri',...TECHS.filter(t=>t[1]==='temple').map(t=>techKey(t[2]))];
@@ -63,6 +100,8 @@ function learn(o,k,quiet){
   if(id==='armour')grow(e=>e.k==='sol',1.2);
   if(id==='masonry')grow(isB,1.2);
   if(id==='eshields')grow(isB,1.25);
+  if(id==='vaccines')grow(e=>e.k==='vil',1.2);
+  if(id==='antibiotics')grow(e=>e.k==='sol',1.15);
   if(!quiet){tell(o,'Study complete: '+ST[k].name+'. '+ST[k].desc+'.');sfx('chime',null,null,o);
     const left=missingStudies(o,G.age[o]||0);if(!left.length&&(G.age[o]||0)<MAXAGE)tell(o,'All studies of the '+AGES[G.age[o]||0]+' Age are done. The School can now study the '+AGES[(G.age[o]||0)+1]+' Age.')}
   if(o===ME)ui(true);
@@ -75,7 +114,9 @@ function gatherMul(o,k){let m=1;
   if(k==='bush'&&has(o,'fire'))m*=1.15;
   if((k==='tree'||k==='gold')&&has(o,'flint'))m*=1.15;
   if(k==='gold'&&has(o,'casting'))m*=1.15;
-  if(k==='farm'){if(has(o,'pottery'))m*=1.2;if(has(o,'plough'))m*=1.2}
+  if(k==='farm'){if(has(o,'pottery'))m*=1.2;if(has(o,'plough'))m*=1.2;for(const [id,f] of [['husbandry',1.1],['milling',1.15],['irrigation',1.15],['rotation',1.15],['breeding',1.2],['tractors',1.3],['dusting',1.2],['greenhouse',1.25]])if(has(o,id))m*=f}
+  if(k==='shoal'){if(has(o,'nets'))m*=1.2;if(has(o,'trawlers'))m*=1.3;if(has(o,'sonar'))m*=1.25}
+  if((k==='farm'||k==='bush'||k==='shoal')&&has(o,'synthetic'))m*=1.25;
   if(has(o,'fusion'))m*=1.25;return m}
 function atkOf(u){const s=ST[u.k];let a=(s.atk||0)+(u.k==='sol'&&has(u.o,'spears')?2:0);
   if(u.k==='sol'){if(has(u.o,'forging'))a*=1.15;if(has(u.o,'gunpowder'))a*=1.2}
@@ -86,9 +127,10 @@ const priRng=o=>ST.pri.rng*(has(o,'mysticism')?1.25:1);
 const convMul=o=>(has(o,'music')?1.2:1)*(has(o,'philosophy')?1.25:1);
 const restTime=o=>has(o,'texts')?4.5:9;
 function spdOf(u){const s=ST[u.k].spd;if(ST[u.k].ship)return s*(has(u.o,'steam')?1.25:1);return s*(has(u.o,'railways')?1.15:1)}
+const carryCap=u=>ST[u.k].ship?15+(has(u.o,'fishfarm')?5:0):10+(u.carry&&u.carry.r==='f'?(has(u.o,'pickling')?3:0)+(has(u.o,'canning')?5:0):0);
 const studyMul=o=>(has(o,'alphabet')?.85:1)*(has(o,'computers')?.8:1);
 const trainMul=o=>has(o,'factories')?.75:1;
-function hpBonus(k,o){if(k==='sol'&&has(o,'armour'))return 1.2;if(ST[k]&&ST[k].b)return(has(o,'masonry')?1.2:1)*(has(o,'eshields')?1.25:1);return 1}
+function hpBonus(k,o){if(k==='vil')return has(o,'vaccines')?1.2:1;if(k==='sol')return(has(o,'armour')?1.2:1)*(has(o,'antibiotics')?1.15:1);if(ST[k]&&ST[k].b)return(has(o,'masonry')?1.2:1)*(has(o,'eshields')?1.25:1);return 1}
 
 /* ---- housing ---- */
 const HOUSES=[
@@ -117,8 +159,8 @@ function healRate(u){
   const H=G._hosp||(G._hosp={});
   if(H.t!==Math.floor(G.t)){H.t=Math.floor(G.t);H.by={};for(const e of G.ents)if(e.k==='hosp'&&e.done&&alive(e))(H.by[e.o]=H.by[e.o]||[]).push(e)}
   const hs=H.by[u.o];if(!hs)return 0;
-  if(G.t-(u.hnT||-9)>1){u.hnT=G.t;u.hn=hs.some(h=>D(h.x,h.y,u.x,u.y)<HOSP_RANGE)?1:0}
-  return(1/60)*(u.hn?2:1)*(has(u.o,'medicine')?2:1);
+  if(G.t-(u.hnT||-9)>1){u.hnT=G.t;const R=HOSP_RANGE*(has(u.o,'herbal')?1.3:1);u.hn=hs.some(h=>D(h.x,h.y,u.x,u.y)<R)?1:0}
+  return(1/60)*(u.hn?2:has(u.o,'nanomed')?2:1)*(has(u.o,'medicine')?2:1)*(has(u.o,'surgery')?1.25:1);
 }
 
 /* ---- Town Center shield ---- */
@@ -133,7 +175,7 @@ function trainSpecial(b,quiet,k){
   if(s.study){
     if(s.at!==b.k)return false;
     if(studied(o,k))return say(s.name+' is already studied');
-    if(s.age!==(G.age[o]||0))return say(s.name+' belongs to the '+AGES[s.age]+' Age');
+    if(s.opt?(G.age[o]||0)<s.age:s.age!==(G.age[o]||0))return say(s.name+(s.opt?' needs the '+AGES[s.age]+' Age':' belongs to the '+AGES[s.age]+' Age'));
     if(studying(o,k))return say('Your tribe is already studying '+s.name);
     if(b.q.length)return say('This '+ST[b.k].name.toLowerCase()+' is busy');
     if(!canPay(o,s.cost))return say(s.name+' needs '+costTxt(s.cost));
@@ -164,6 +206,12 @@ function aiTech(o,A,R,df,b,toC,assign,has2){
     const at=ST[k].at==='school'?sch:tem;if(!at||!at.done||at.q.length||studying(o,k))continue;
     if(R.f>=ST[k].cost.f+60&&R.g>=ST[k].cost.g)trainSpecial(at,1,k);
   }
+  // optional studies at the storehouse, dock and hospital when there is plenty to spare
+  if(R.f>900&&R.w>500&&Math.random()<.3)for(const at of ['store','dock','hosp','temple']){const k=extrasFor(o,at)[0],bl=has2(at).find(x=>x.done&&!x.q.length);if(k&&bl&&canPay(o,ST[k].cost)&&!studying(o,k)){trainSpecial(bl,1,k);break}}
+  // priests raise monuments once Burial rites is studied
+  if(!b&&has(o,'burial')&&monumentsOf(o)<MONUMENT_MAX&&R.w>=ST.monument.cost.w+100&&R.g>=ST.monument.cost.g+60&&Math.random()<.15){
+    const ps=G.ents.filter(e=>e.o===o&&e.k==='pri'&&alive(e)&&!e.cmd);
+    if(ps.length){const a=Math.random()*6.28,p=toC(Math.cos(a)*60,Math.sin(a)*60),m=spiralB('monument',o,p[0],p[1]);if(m){ps.slice(0,2).forEach(q=>q.cmd={t:'build',id:m.id});b=m}}}
   // keep a few spare places in the houses
   const pop=popOf(o),cap=popCap(o);
   if(!b&&cap<POP&&pop>=cap-3){
@@ -222,3 +270,42 @@ function drawShield(b){
   ctx.globalAlpha=.5;ctx.strokeStyle='#cfefff';ctx.lineWidth=.8;ctx.beginPath();ctx.ellipse(sx,sy,r,r*1.15,0,Math.PI,0);ctx.stroke();
   ctx.globalAlpha=.25;for(let k=1;k<4;k++){ctx.beginPath();ctx.ellipse(sx,sy,r*k/4,r*1.15,0,Math.PI,0);ctx.stroke()}ctx.restore();
 }
+
+/* ---- monuments: built by priests after Burial rites; soldiers and buildings nearby get more health ---- */
+ST.monument={hp:500,n:2,b:1,cost:{w:300,g:150},bt:40,age:1,name:'Monument',req:'burial'};
+const MONUMENT_MAX=3,MON_RANGE=140;
+const monumentsOf=o=>G.ents.filter(e=>e.o===o&&e.k==='monument'&&alive(e)).length;
+const monBoost=o=>1+.15+(has(o,'embalming')?.1:0);
+// once a second: soldiers and buildings near one of their tribe's finished monuments get the bonus max health
+function techTick(dt){
+  G.monT=(G.monT||0)-dt;if(G.monT>0)return;G.monT=1;
+  const mons={};for(const e of G.ents)if(e.k==='monument'&&e.done&&alive(e))(mons[e.o]=mons[e.o]||[]).push(e);
+  for(const e of G.ents){
+    if(!(e.k==='sol'||isB(e))||e.o==='n'||!e.mhp||e.k==='monument')continue;
+    const ms=mons[e.o],R=MON_RANGE*(has(e.o,'ancestors')?1.4:1);
+    const want=ms&&ms.some(m=>D(m.x,m.y,e.x,e.y)<R)?monBoost(e.o):1,had=e.aura||1;
+    if(want!==had){e.mhp=Math.round(e.mhp/had*want);e.hp=Math.min(e.mhp,e.hp/had*want);e.aura=want===1?0:want}
+  }
+}
+TECHB.monument=b=>{
+  const tc=TEAM[b.o],x=b.x,y=b.y,[sx,sy]=iso(x,y),ag=ageOf(b.o),h=half(b)-2;
+  poly(corners(x,y,h+1),ag>=7?'#8a9096':'#9a8f78');
+  if(ag<=2){ // standing stones in a ring
+    for(let i=0;i<6;i++){const a=i/6*6.283,px=sx+Math.cos(a)*11,py=sy+Math.sin(a)*5.5;ctx.fillStyle=i%2?'#8d8a82':'#a19d94';ctx.fillRect(px-2.2,py-14,4.4,14);ctx.fillStyle='#6d6a63';ctx.fillRect(px+.8,py-14,1.4,14)}
+    ctx.fillStyle='#b5b0a5';ctx.fillRect(sx-9,sy-17,18,3);circ(sx,sy-4,2.2,tc[0]);return}
+  if(ag<=4){ // stepped ziggurat
+    for(let i=0;i<4;i++){ctx.save();ctx.translate(0,-8*i);box(x,y,h*(1-i*.22),8,'#b8935a','#9c7a45','#dcbb80');ctx.restore()}
+    const t=up(iso(x,y),34);ctx.fillStyle=tc[0];ctx.fillRect(t[0]-3,t[1]-5,6,5);return}
+  if(ag<=6){ // obelisk
+    ctx.fillStyle='#b9b2a4';ctx.fillRect(sx-8,sy-5,16,5);
+    poly([[sx-4,sy-5],[sx+4,sy-5],[sx+2.5,sy-46],[sx-2.5,sy-46]],'#d8cfbd');poly([[sx,sy-5],[sx+4,sy-5],[sx+2.5,sy-46],[sx,sy-46]],'#b9ae98');
+    poly([[sx-2.5,sy-46],[sx+2.5,sy-46],[sx,sy-52]],'#e2c25a');ctx.fillStyle=tc[0];ctx.fillRect(sx-1.5,sy-30,3,3);return}
+  if(ag<=8){ // statue on a plinth
+    ctx.fillStyle='#8b8f93';ctx.fillRect(sx-8,sy-12,16,12);ctx.fillStyle='#6f7377';ctx.fillRect(sx,sy-12,8,12);
+    ctx.fillStyle='#6f9c8a';ctx.fillRect(sx-3,sy-30,6,18);circ(sx,sy-33,3.2,'#6f9c8a');line(sx+3,sy-27,sx+8,sy-40,'#6f9c8a',2.2);
+    poly([[sx+7,sy-44],[sx+10,sy-38],[sx+6,sy-38]],'#ffcf5a');ctx.fillStyle=tc[0];ctx.fillRect(sx-6,sy-8,12,2.4);return}
+  // memorial spire of light
+  poly([[sx-6,sy-2],[sx+6,sy-2],[sx+1.5,sy-60],[sx-1.5,sy-60]],'#c4ccd4');poly([[sx,sy-2],[sx+6,sy-2],[sx+1.5,sy-60],[sx,sy-60]],'#9aa4ae');
+  ctx.globalAlpha=.4+.3*Math.sin(G.t*3+b.id);ctx.fillStyle='#9fe8ff';ctx.fillRect(sx-1,sy-80,2,22);ctx.globalAlpha=1;circ(sx,sy-60,2.4,tc[0]);
+};
+SHORT.monument='Monument';

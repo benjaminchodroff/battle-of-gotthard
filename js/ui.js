@@ -41,11 +41,15 @@ function applyOp(o,op){
   if(op.a==='ord'){for(const [id,cmd] of op.list||[]){const u=M.get(id);if(!u||u.o!==o||!isU(u)||u.ride||u.k==='plane')continue;if(cmd&&!CMDS.has(cmd.t))continue;u.cmd=cmd;u.path=null;u.rt=null;u.rtk=null;u.pass=null;if(!ST[u.k].air)u.away=0}}
   else if(op.a==='train'){const b=M.get(op.b);if(b&&b.o===o)train(b,false,op.k)}
   else if(op.a==='beam'||op.a==='tport'||op.a==='airlift')airOp(o,op);
-  else if(op.a==='place'){if(ST[op.k]&&ST[op.k].age&&(G.age[o]||0)<ST[op.k].age)return;const b=placeB(op.k,o,op.tx,op.ty);
-    if(b){let vs=(op.vils||[]).map(id=>M.get(id)).filter(v=>v&&v.o===o&&v.k==='vil');if(!vs.length){const v=nearest(b,e=>e.o===o&&e.k==='vil');if(v)vs=[v]}vs.forEach(v=>v.cmd={t:'build',id:b.id})}
+  else if(op.a==='place'){if(ST[op.k]&&ST[op.k].age&&(G.age[o]||0)<ST[op.k].age)return;
+    if(op.k==='monument'&&(!has(o,'burial')||monumentsOf(o)>=MONUMENT_MAX)){tell(o,monumentsOf(o)>=MONUMENT_MAX?'You already have '+MONUMENT_MAX+' monuments':'Study Burial rites at the Temple first');return}
+    const bk=op.k==='monument'?'pri':'vil',b=placeB(op.k,o,op.tx,op.ty);
+    if(b){let vs=(op.vils||[]).map(id=>M.get(id)).filter(v=>v&&v.o===o&&v.k===bk);if(!vs.length){const v=nearest(b,e=>e.o===o&&e.k===bk);if(v)vs=[v]}vs.forEach(v=>v.cmd={t:'build',id:b.id})}
     else tell(o,"Can't build there");}
-  else if(op.a==='fence'){let first=null,n=0;
-    for(const [tx,ty] of (op.tiles||[]).slice(0,40)){const b=placeB('fence',o,tx,ty);if(b){n++;first=first||b}else if(!canPay(o,ST.fence.cost)){tell(o,'Ran out of wood after '+n+' fence pieces');break}}
+  else if(op.a==='fence'){let first=null,n=0;const tl=(op.tiles||[]).slice(0,40);
+    // all or nothing: if any piece is blocked or the wood won't stretch, build none of it
+    if(!tl.length||!tl.every(([tx,ty])=>validB('fence',tx,ty))||G.res[o].w<tl.length*ST.fence.cost.w){tell(o,'That fence can\'t be built as drawn, so nothing was built');return}
+    for(const [tx,ty] of tl){const b=placeB('fence',o,tx,ty);if(b){n++;first=first||b}}
     if(first){gridDirty=true;let vs=(op.vils||[]).map(id=>M.get(id)).filter(v=>v&&v.o===o&&v.k==='vil');if(!vs.length){const v=nearest(first,e=>e.o===o&&e.k==='vil');if(v)vs=[v]}vs.forEach(v=>v.cmd={t:'build',id:first.id})}}
   else if(op.a==='rally'){const b=M.get(op.b);if(b&&b.o===o)b.rally=op.r}
   else if(op.a==='declare'){if(G.tribes.includes(op.t))startWar(o,op.t)}
@@ -110,7 +114,16 @@ function tap(sx,sy){
 
 const ptr=new Map();let gest=null,lpT=null,sbox=null;
 function clampCam(){cam.x=Math.max(-MW*K,Math.min(MW*K,cam.x));cam.y=Math.max(0,Math.min(MW*K,cam.y));cam.z=Math.max(.45,Math.min(2.4,cam.z))}
-function lineTiles(a,b){const out=[];let [x0,y0]=a;const [x1,y1]=b,dx=Math.abs(x1-x0),dy=Math.abs(y1-y0),sx=x0<x1?1:-1,sy=y0<y1?1:-1;let er=dx-dy;for(let k=0;k<60;k++){out.push([x0,y0]);if(x0===x1&&y0===y1)break;const e2=2*er;if(e2>-dy){er-=dy;x0+=sx}if(e2<dx){er+=dx;y0+=sy}}return out}
+// Fence lines snap to the map grid: a straight row, or one straight run plus a single corner (an L).
+// Every piece touches the next along a side, so there are never diagonal gaps.
+// buttons for the optional studies a storehouse, dock or hospital can start now (up to 3 at a time on the panel)
+function extraBtns(b,btn){return extrasFor(ME,b.k).slice(0,3).map(k=>{const q=studying(ME,k);return btn('train:'+k,ST[k].name,q?'studying…':costHtml(ST[k].cost),'main'+(!q&&!b.q.length&&canPay(ME,ST[k].cost)?'':' no'),UIC.book)}).join('')}
+function lineTiles(a,b){
+  const [x0,y0]=a,[x1,y1]=b,dx=x1-x0,dy=y1-y0,ax=Math.abs(dx),ay=Math.abs(dy),out=[];
+  const run=(fx,fy,tx,ty)=>{const sx=Math.sign(tx-fx),sy=Math.sign(ty-fy);let x=fx,y=fy;for(let k=0;k<60;k++){out.push([x,y]);if(x===tx&&y===ty)break;x+=sx;y+=sy}};
+  if(ax>=ay){if(ay<=Math.max(1,ax*.25)){run(x0,y0,x1,y0);return out}run(x0,y0,x1,y0);out.pop();run(x1,y0,x1,y1);return out}
+  if(ax<=Math.max(1,ay*.25)){run(x0,y0,x0,y1);return out}run(x0,y0,x0,y1);out.pop();run(x0,y1,x1,y1);return out;
+}
 // Show the outline right away: the nearest open spot to the selected villagers (if on screen), else the screen centre
 function suggestGhost(){
   const vs=selU().filter(e=>e.k==='vil');let cx,cy;
@@ -128,10 +141,10 @@ function suggestGhost(){
 function busy(ids){if(ids.length){sel=sel.filter(id=>!ids.includes(id));msg(ids.length===1?'Villager is on the way to build':ids.length+' villagers are on the way to build')}ui(true)}
 function placeGhost(){
   if(!placing||!ghost||placing==='fence')return;
-  if(ghost.ok){const n=ST[placing].n,vs=selU().filter(e=>e.k==='vil').map(e=>e.id);issue({a:'place',k:placing,tx:ghost.tx,ty:ghost.ty,vils:vs});ping((ghost.tx+n/2)*TS,(ghost.ty+n/2)*TS,'#fff');placing=null;ghost=null;busy(vs)}
+  if(ghost.ok){const n=ST[placing].n,vs=selU().filter(e=>e.k===(placing==='monument'?'pri':'vil')).map(e=>e.id);issue({a:'place',k:placing,tx:ghost.tx,ty:ghost.ty,vils:vs});ping((ghost.tx+n/2)*TS,(ghost.ty+n/2)*TS,'#fff');placing=null;ghost=null;busy(vs)}
   else msg(canPay(ME,ST[placing].cost)?"Can't build there, try open ground":'Not enough resources');
 }
-function updGhost(cx,cy){const [sx,sy]=toIso(cx,cy),[x,y]=unIso(sx,sy),[tx,ty]=tileFor(placing,x,y);if(placing==='fence'){const st=ghost&&ghost.start||[tx,ty];let w=G.res[ME].w;const tiles=lineTiles(st,[tx,ty]).slice(0,40).map(([a,b])=>{const ok=validB('fence',a,b)&&w>=5;if(ok)w-=5;return[a,b,ok]});ghost={start:st,tx,ty,tiles,ok:tiles.some(t=>t[2])};return}
+function updGhost(cx,cy){const [sx,sy]=toIso(cx,cy),[x,y]=unIso(sx,sy),[tx,ty]=tileFor(placing,x,y);if(placing==='fence'){const st=ghost&&ghost.start||[tx,ty];let w=G.res[ME].w;const tiles=lineTiles(st,[tx,ty]).slice(0,40).map(([a,b])=>{const ok=validB('fence',a,b)&&w>=5;if(ok)w-=5;return[a,b,ok]});ghost={start:st,tx,ty,tiles,ok:tiles.length&&tiles.every(t=>t[2])};return}
   ghost={tx,ty,ok:validB(placing,tx,ty)&&canPay(ME,ST[placing].cost)}}
 cv.addEventListener('pointerdown',ev=>{
   if(!running)return;
@@ -170,8 +183,10 @@ function endPtr(ev){
       const [a,b,c,d]=[Math.min(sbox.x0,sbox.x1),Math.max(sbox.x0,sbox.x1),Math.min(sbox.y0,sbox.y1),Math.max(sbox.y0,sbox.y1)];
       sel=G.ents.filter(e=>{if(e.o!==ME||!isU(e))return false;const [sx,sy]=iso(e.x,e.y);return sx>=a-4&&sx<=b+4&&sy-8>=c-8&&sy-8<=d+8}).map(e=>e.id);ui(true);
     }else if(gest.k==='place'&&ghost){
-      if(placing==='fence'){const t=ghost.tiles.filter(t=>t[2]).map(t=>[t[0],t[1]]);if(t.length){const vs=selU().filter(e=>e.k==='vil').map(e=>e.id);issue({a:'fence',tiles:t,vils:vs});placing=null;ghost=null;busy(vs)}else msg("Can't build a fence there")}
-      else if(ghost.ok){const n=ST[placing].n,vs=selU().filter(e=>e.k==='vil').map(e=>e.id);issue({a:'place',k:placing,tx:ghost.tx,ty:ghost.ty,vils:vs});ping((ghost.tx+n/2)*TS,(ghost.ty+n/2)*TS,'#fff');placing=null;ghost=null;busy(vs)}
+      if(placing==='fence'){const t=ghost.ok?ghost.tiles.map(t=>[t[0],t[1]]):[];
+        if(!ghost.ok&&ghost.tiles.length){msg(G.res[ME].w<ghost.tiles.length*5?'Not enough wood for the whole fence ('+ghost.tiles.length*5+' wood)':'Part of that fence is blocked (red), so nothing was built. Draw it again.');ghost=null;return}
+        if(t.length){const vs=selU().filter(e=>e.k==='vil').map(e=>e.id);issue({a:'fence',tiles:t,vils:vs});placing=null;ghost=null;busy(vs)}else msg("Can't build a fence there")}
+      else if(ghost.ok){const n=ST[placing].n,vs=selU().filter(e=>e.k===(placing==='monument'?'pri':'vil')).map(e=>e.id);issue({a:'place',k:placing,tx:ghost.tx,ty:ghost.ty,vils:vs});ping((ghost.tx+n/2)*TS,(ghost.ty+n/2)*TS,'#fff');placing=null;ghost=null;busy(vs)}
       else msg(canPay(ME,ST[placing].cost)?"Can't build there, try open ground":'Not enough resources');
       ui(true);
     }
@@ -227,6 +242,7 @@ function ui(force){
       for(const k of studiesOf(ag0,one.k)){const dn=studied(ME,k),q=studying(ME,k);h+=btn('train:'+k,ST[k].name,dn?'✓ done':q?'studying…':costHtml(ST[k].cost),'main'+(!dn&&!q&&!busy&&canPay(ME,ST[k].cost)?'':' no'),UIC.book)}
       if(one.k==='school'&&a<=MAXAGE)h+=btn('train:age',AGES[a]+' Age',miss.length?miss.length+' studies left':costHtml(ageCost(a)),'main'+(!busy&&!miss.length&&canPay(ME,ageCost(a))?'':' no'),UIC.book);
       if(one.k==='temple')h+=btn('train:pri',ST.pri.name,costHtml(ST.pri.cost),'main'+(canPay(ME,ST.pri.cost)?'':' no'),iconImg('pri'));
+      if(one.k==='temple')h+=extraBtns(one,btn);
       const cur=busy?ST[one.q[0]]:null;
       txt+=cur?' · studying '+(one.q[0]==='age'?'the '+AGES[a]+' Age':cur.name):one.k==='school'?(a>MAXAGE?(miss.length?' · '+miss.length+' studies left':' · final age reached'):miss.length?' · finish this age\'s studies to reach the '+AGES[a]+' Age':' · ready to study the '+AGES[a]+' Age'):' · priests and priest studies';
       const lastSt=busy&&cur&&cur.desc?cur.desc:null;if(lastSt)txt+=' ('+lastSt+')'}
@@ -237,11 +253,12 @@ function ui(force){
     else if(one.done&&one.o===ME&&one.k==='tc'){h+=btn('train:vil',SHORT.vil,costHtml(ST.vil.cost),'main'+(canPay(ME,ST.vil.cost)?'':' no'),iconImg('vil'));
       if((G.age[ME]||0)>=7&&!one.shield)h+=btn('train:shield','Shield',costHtml(ST.shield.cost),'main'+(!one.q.includes('shield')&&canPay(ME,ST.shield.cost)?'':' no'),UIC.sat);
       txt+=(one.shield?' · shielded':'')+(one.q.length?' · training '+one.q.length:'')+' · houses '+TC_ROOM+' · tap the map to set a rally point'}
-    else if(one.done&&one.k==='hosp'){txt+=' · your units heal anywhere, twice as fast nearby'}
+    else if(one.done&&one.o===ME&&one.k==='hosp'){h+=extraBtns(one,btn);txt+=(one.q.length?' · studying '+ST[one.q[0]].name:' · your units heal anywhere, twice as fast nearby')}
+    else if(one.done&&one.o===ME&&one.k==='store'){h+=extraBtns(one,btn);txt+=one.q.length?' · studying '+ST[one.q[0]].name:extrasFor(ME,'store').length?' · farming studies':''}
     else if(one.done&&one.k==='airport'){const ag=G.age[ME]||0;for(const k of ['plane','bomber','jet'])if(ag>=ST[k].age)h+=btn('train:'+k,SHORT[k]||ST[k].name,costHtml(ST[k].cost),'main'+(canPay(ME,ST[k].cost)?'':' no'),iconImg(k));
       if(ag>=10&&!G.sat[ME])h+=btn('train:sat','Satellite',costHtml(SAT_COST),'main'+(canPay(ME,SAT_COST)&&!one.q.includes('sat')?'':' no'),UIC.sat);
       txt+=(one.q.length?' · building '+one.q.length:'')+(ag<9?' · jets come in the Space Age':'')}
-    else if(one.done&&TRAIN[one.k]){for(const k of TRAIN[one.k])h+=btn('train:'+k,SHORT[k]||ST[k].name,costHtml(ST[k].cost),'main'+(canPay(ME,ST[k].cost)?'':' no'),iconImg(k));txt+=(one.q.length?' · training '+one.q.length:'')+' · tap the map to set a rally point'}
+    else if(one.done&&TRAIN[one.k]){for(const k of TRAIN[one.k])if(!ST[k].study)h+=btn('train:'+k,SHORT[k]||ST[k].name,costHtml(ST[k].cost),'main'+(canPay(ME,ST[k].cost)?'':' no'),iconImg(k));if(one.o===ME)h+=extraBtns(one,btn);txt+=(one.q.length?' · training '+one.q.length:'')+' · tap the map to set a rally point'}
     if(one.k==='farm')txt+=one.done?(farmFree(one)?' · no farmer':' · being farmed'):'';
   }else if(ents.length){
     const n={vil:0,sol:0,pri:0,fish:0,cog:0,gal:0};ents.forEach(e=>n[e.k]=(n[e.k]||0)+1);
@@ -251,6 +268,7 @@ function ui(force){
     if(n.vil)txt+=' · tap a damaged building to repair it';
     const ag=G.age[ME]||0;
     if(n.vil)h+=bb(bestHouse(ME))+bb('farm')+bb('store')+(G.sea?bb('dock'):'')+bb('fence')+'<i class="br"></i>'+bb('barracks')+bb('temple')+bb('tower')+bb('school')+(ag>=2?bb('hosp'):'')+(ag>=8?'<i class="br"></i>'+bb('airport')+(ag>=10?bb('tele'):''):'');
+    if(n.pri&&has(ME,'burial')){h+=bb('monument');txt+=' · priests can raise monuments ('+monumentsOf(ME)+'/'+MONUMENT_MAX+')'}
     if(n.cog)txt+=' · tap your dock to start a trade route';
   }
   if(focusT&&!placing&&!ents.length){const t=focusT,g=Math.floor(R.g);
