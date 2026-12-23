@@ -35,7 +35,7 @@ const MAXAGE=10;
 const ageCost=a=>({f:Math.round(250*Math.pow(1.35,a-1)/10)*10,g:Math.round(120*Math.pow(1.35,a-1)/10)*10});
 const ageTime=a=>20+6*a;
 const mult=o=>Math.pow(1.12,(G.age&&G.age[o])||0);
-const qTime=(b,k)=>k==='age'?ageTime(((G.age&&G.age[b.o])||0)+1):k==='sat'?45:ST[k].t;
+const qTime=(b,k)=>k==='age'?ageTime(((G.age&&G.age[b.o])||0)+1)*studyMul(b.o):k==='sat'?45:ST[k].study?ST[k].t*studyMul(b.o):ST[k].upg?ST[k].t:ST[k].t*trainMul(b.o);
 const TEAM={p:['#3a7be0','#2a5db0','#1d4386'],e1:['#d8453a','#ad3027','#7f1f19'],e2:['#9a5ad6','#7a40b2','#56297f'],e3:['#e8862a','#c06a18','#8a4a0e']};
 const TNAME={p:'Blue',e1:'Red',e2:'Purple',e3:'Orange'};
 const MMC={p:'#6fa8ff',e1:'#ff6a5c',e2:'#c99bff',e3:'#ffb15c'};
@@ -117,7 +117,7 @@ function rebuildGrid(){
 /* ================= entities ================= */
 function add(k,o,x,y,ex){
   const s=ST[k];
-  const hp0=s.hp&&o!=='n'?Math.round(s.hp*mult(o)):(s.hp||0);
+  const hp0=s.hp&&o!=='n'?Math.round(s.hp*mult(o)*hpBonus(k,o)):(s.hp||0);
   const e={id:G.nid++,k,o,x,y,hp:hp0,mhp:hp0,cmd:null,cd:0,...ex};
   if(s.amt)e.amt=s.amt;
   if(k==='pri'){e.faith=0;e.conv=0}
@@ -356,16 +356,18 @@ function defeat(o){
 function train(b,quiet,k){
   k=k||(TRAIN[b.k]||[])[0];
   if(!k||!b.done||!(TRAIN[b.k]||[]).includes(k))return false;
+  {const sp=trainSpecial(b,quiet,k);if(sp!==null)return sp} // studies, house upgrades, the shield
   if(k==='sat'){if((G.age[b.o]||0)<10){if(!quiet)tell(b.o,'Satellites need the Interstellar Age');return false}
     if(G.sat[b.o]||G.ents.some(s=>s.o===b.o&&s.q&&s.q.includes('sat'))){if(!quiet)tell(b.o,'You already have a satellite');return false}
     if(!canPay(b.o,SAT_COST)){if(!quiet)tell(b.o,'A satellite needs '+costTxt(SAT_COST));return false}pay(b.o,SAT_COST);b.q.push('sat');return true}
   if(k!=='age'&&ST[k].age&&(G.age[b.o]||0)<ST[k].age){if(!quiet)tell(b.o,ST[k].name+' needs the '+AGES[ST[k].age]+' Age');return false}
   if(k==='age'){const a=(G.age[b.o]||0)+1;
     if(a>MAXAGE){if(!quiet)tell(b.o,'You have reached the final age');return false}
-    if(G.ents.some(s=>s.o===b.o&&s.k==='school'&&s.q.length)){if(!quiet)tell(b.o,'Your tribe is already studying the next age');return false}
+    if(G.ents.some(s=>s.o===b.o&&s.k==='school'&&s.q.length)){if(!quiet)tell(b.o,'Your tribe is already studying');return false}
+    {const miss=missingStudies(b.o,a-1);if(miss.length){if(!quiet)tell(b.o,'First finish the '+AGES[a-1]+' Age studies: '+miss.map(k=>ST[k].name).join(', '));return false}}
     const cst=ageCost(a);if(!canPay(b.o,cst)){if(!quiet)tell(b.o,'The '+AGES[a]+' Age needs '+costTxt(cst));return false}
     pay(b.o,cst);b.q.push('age');return true}
-  if(popOf(b.o)>=POP){if(!quiet)tell(b.o,'Population limit reached');return false}
+  if(popOf(b.o)>=popCap(b.o)){if(!quiet)tell(b.o,popCap(b.o)>=POP?'Population limit reached':'Build more houses to make room');return false}
   if(!canPay(b.o,ST[k].cost)){if(!quiet)tell(b.o,'Need '+costTxt(ST[k].cost));return false}
   pay(b.o,ST[k].cost);b.q.push(k);return true;
 }
@@ -448,7 +450,7 @@ function step(u,x,y,reach,dt){
     }else u.path=null;
   }
   const inWood=!nv&&TG&&TG[tileOf(u.y)*N+tileOf(u.x)];
-  const dx=tx-u.x,dy=ty-u.y,dd=Math.hypot(dx,dy)||1,s=Math.min(lim,ST[u.k].spd*(inWood?.55:1)*dt),nx=u.x+dx/dd*s,ny=u.y+dy/dd*s;
+  const dx=tx-u.x,dy=ty-u.y,dd=Math.hypot(dx,dy)||1,s=Math.min(lim,spdOf(u)*(inWood?.55:1)*dt),nx=u.x+dx/dd*s,ny=u.y+dy/dd*s;
   const o2=u.o;
   if(!freeAt(u.x,u.y,nv,o2)||freeAt(nx,ny,nv,o2)){u.x=nx;u.y=ny}
   else if(freeAt(nx,u.y,nv,o2)&&Math.abs(dx)>.05)u.x+=Math.sign(dx)*s;
@@ -510,7 +512,7 @@ function update(dt){
 }
 
 function advance(o){
-  const a=G.age[o]=(G.age[o]||0)+1;
+  const a=G.age[o]=(G.age[o]||0)+1;grantUpTo(o,a);
   for(const e of G.ents)if(e.o===o&&e.mhp){e.mhp=Math.round(e.mhp*1.12);e.hp=Math.min(e.mhp,e.hp*1.12);if(isB(e)&&e.done)emitFx({x:e.x,y:e.y,l:1,k:'conv',c:'#f2c641'})}
   for(const t of G.tribes)tell(t,t===o?'Your tribe has entered the '+AGES[a]+' Age! Everything is 12% stronger.':'The '+TNAME[o]+' tribe has entered the '+AGES[a]+' Age.');
   sfx('chime',null,null,o);if(o===ME)ui(true);
@@ -523,7 +525,7 @@ function settleTribe(t){
   if(!spot)return false;
   const a=Math.max(0,leadAgeOf()-1);
   delete G.dead[t];G.over=null;delete G.humans[t];
-  G.age[t]=a;G.res[t]={f:300+100*a,w:300+80*a,g:150+60*a};
+  G.age[t]=a;G.res[t]={f:300+100*a,w:300+80*a,g:150+60*a};if(G.tech)delete G.tech[t];grantUpTo(t,a);
   for(const u of G.tribes){delete G.war[wkey(t,u)];delete G.rel[wkey(t,u)]}
   G.pend=G.pend.filter(p=>p.a!==t&&p.b!==t);
   const tc=addB('tc',t,spot[0],spot[1],1);
@@ -583,6 +585,7 @@ function updB(b,dt){
     if(b.qt>=qTime(b,k)){
       b.qt=0;b.q.shift();
       if(k==='age'){advance(b.o);return}
+      if(finishSpecial(b,k))return;
       if(k==='sat'){G.sat[b.o]={next:G.t};tell(b.o,'Satellite in orbit! Tap Beam to strike any target.');for(const t of G.tribes)if(t!==b.o)tell(t,'The '+TNAME[b.o]+' tribe launched a satellite.');return}
       const [x,y]=spawnPos(b,k);const u=add(k,b.o,x,y);sfx(k==='vil'||k==='fish'||k==='cog'?'pop':'horn',null,null,b.o);
       if(k==='cog')startTrade(u,b);
@@ -592,7 +595,7 @@ function updB(b,dt){
   }
   if(b.k==='tower'){
     const s=ST.tower;b.cd-=dt;
-    if(b.cd<=0){const t=nearest(b,e=>isU(e)&&canHit(b,e),s.rng);if(t){t.hp-=s.atk*mult(b.o);t.hitBy=b.id;t.hitT=G.t;emitAr({x:b.x,y:b.y,tx:t.x,ty:t.y,l:.35,hi:1,ag:G.age[b.o]||0,c:TEAM[b.o][0]});b.cd=s.cd;sfx('arrow',t.x,t.y);if(isShip(t)&&t.k!=='gal'){}}}
+    if(b.cd<=0){const t=nearest(b,e=>isU(e)&&canHit(b,e),towerRng(b.o));if(t){t.hp-=towerAtk(b.o);t.hitBy=b.id;t.hitT=G.t;emitAr({x:b.x,y:b.y,tx:t.x,ty:t.y,l:.35,hi:1,ag:G.age[b.o]||0,c:TEAM[b.o][0]});b.cd=s.cd;sfx('arrow',t.x,t.y);if(isShip(t)&&t.k!=='gal'){}}}
   }
 }
 
@@ -619,10 +622,12 @@ function spotted(u,T){
 
 function updU(u,dt){
   if(u.ride){rideTick(u);return}
-  // villagers, soldiers and priests slowly heal: after 6 s without taking damage they regain full health in about a minute
+  if(u.landT){if(G.t<u.landT)return;u.landT=0;u.away=0} // still floating down by parachute
+  // villagers, soldiers and priests heal once the tribe has a hospital: after 6 s without taking damage,
+  // about a minute to full (twice as fast near a hospital, twice again with Medicine)
   if((u.k==='vil'||u.k==='sol'||u.k==='pri')&&u.mhp){
     if(u.lhp!=null&&u.hp<u.lhp-.01)u.hurtT=G.t;
-    if(u.hp<u.mhp&&u.hp>0&&G.t-(u.hurtT||-99)>6)u.hp=Math.min(u.mhp,u.hp+u.mhp/60*dt);
+    if(u.hp<u.mhp&&u.hp>0&&G.t-(u.hurtT||-99)>6){const hr=healRate(u);if(hr)u.hp=Math.min(u.mhp,u.hp+u.mhp*hr*dt)}
     u.lhp=u.hp;
   }
   if(ST[u.k].air){updAir(u,dt);return}
@@ -667,7 +672,7 @@ function updU(u,dt){
       if(stepTo(u,T,s.r+s.rng+1,dt)){
         u.face=(T.x-T.y)<(u.x-u.y)?-1:1;
         if(u.cd<=0){
-          const dm=s.atk*mult(u.o);T.hp-=T.k==='fence'?dm*(u.k==='gal'?.5:.25):u.k==='gal'&&isB(T)?dm*1.6:dm;T.hitBy=u.id;T.hitT=G.t;u.cd=s.cd;u.swing=.2;
+          const dm=atkOf(u)*(u.k==='sol'&&isB(T)&&has(u.o,'siege')?1.5:1);T.hp-=T.k==='fence'?dm*(u.k==='gal'?.5:.25):u.k==='gal'&&isB(T)?dm*1.6:dm;T.hitBy=u.id;T.hitT=G.t;u.cd=s.cd;u.swing=.2;
           sfx(u.k==='gal'?'fire':'clash',T.x,T.y);
           if(u.k==='gal'){emitAr({x:u.x,y:u.y,tx:T.x,ty:T.y,l:.45,L:.45,fire:1,sh:1,ag:G.age[u.o]||0,c:TEAM[u.o][0]});if(isU(T)&&!isShip(T))flee(T,u)}
           if(isU(T)&&canHit(T,u)){
@@ -679,17 +684,17 @@ function updU(u,dt){
       break;}
     case 'conv':{
       if(!T||!alive(T)||T.away||T.o===u.o||T.o==='n'||!isU(T)||u.faith>0){done();break}
-      if(step(u,T.x,T.y,s.rng,dt)){
+      if(step(u,T.x,T.y,priRng(u.o),dt)){
         u.face=(T.x-T.y)<(u.x-u.y)?-1:1;
         if(u.conv===0)chant(u);
         u.conv+=dt;
         if(!T.cv||T.cv.o!==u.o||G.t-T.cv.t>.6)T.cv={o:u.o,p:0,t:G.t};
-        T.cv.p+=dt*(G.magic&&G.magic[u.o]?2:1);T.cv.t=G.t;   // every priest chanting at the same target adds to one shared total
+        T.cv.p+=dt*(G.magic&&G.magic[u.o]?2:1)*convMul(u.o);T.cv.t=G.t;   // every priest chanting at the same target adds to one shared total
         u.spot=(u.spot||0)-dt;if(u.spot<=0){u.spot=.5;spotted(u,T)}
         if(T.cv.p>=4){
-          const was=T.o;T.o=u.o;T.cmd=null;T.carry=null;T.wanted=null;T.cv=null;if(T.k==='pri')T.conv=0;
-          for(const q of G.ents)if(q!==u&&q.k==='pri'&&q.o===u.o&&q.cmd&&q.cmd.t==='conv'&&q.cmd.id===T.id){q.faith=9;q.conv=0;q.cmd=q.cmd.back||null}
-          u.faith=9;u.conv=0;
+          const was=T.o;T.o=u.o;T.cmd=null;T.carry=null;T.wanted=null;T.cv=null;if(T.k==='pri')T.conv=0;if(has(u.o,'art')){T.hp=T.mhp;T.art=1}
+          for(const q of G.ents)if(q!==u&&q.k==='pri'&&q.o===u.o&&q.cmd&&q.cmd.t==='conv'&&q.cmd.id===T.id){q.faith=restTime(u.o);q.conv=0;q.cmd=q.cmd.back||null}
+          u.faith=restTime(u.o);u.conv=0;
           emitFx({x:T.x,y:T.y,l:1,k:'conv',c:TEAM[u.o][0]});
           tell(u.o,'Converted a '+TNAME[was]+' '+ST[T.k].name.toLowerCase()+'!');tell(was,'One of your units was converted by the '+TNAME[u.o]+' tribe!');
           done();
@@ -771,7 +776,7 @@ function gather(u,c,T,dt){
   if(u.carry&&u.carry.r!==r)u.carry=null;
   if(stepTo(u,T,s.r+(ST[u.k].ship?4:1),dt)){
     u.work=1;if(!isB(T))u.face=(T.x-T.y)<(u.x-u.y)?-1:1;u.gt=(u.gt||0)+dt;
-    const rate=(T.k==='farm'?1.05:T.k==='shoal'?.7:.8)/(!human(u.o)?DF().gm:1);
+    const rate=(T.k==='farm'?1.05:T.k==='shoal'?.7:.8)/(!human(u.o)?DF().gm:1)/gatherMul(u.o,T.k);
     if(u.gt>=rate){u.gt=0;sfx(T.k==='tree'?'chop':T.k==='gold'?'mine':T.k==='shoal'?'splash':'click',T.x,T.y);if(isR(T))T.amt--;u.carry=u.carry||{r,n:0};u.carry.n++}
   }
 }
@@ -809,7 +814,8 @@ function ai(o){
   const sch=has('school')[0];
   if(!b&&!sch&&bar&&G.t>180&&R.w>=160){const p=toC(30,-90);b=spiralB('school',o,p[0],p[1]);if(b)assign(b,2)}
   const capAge=A.spawned?Math.max(...G.tribes.filter(human).map(t=>G.age[t]||0))-1:99;
-  if(sch&&sch.done&&!sch.q.length&&(G.age[o]||0)<Math.min(df.maxAge,capAge)&&G.t>(A.lastAge||0)+df.ageGap){const cst=ageCost((G.age[o]||0)+1);A.saving=!(R.f>=cst.f&&R.g>=cst.g);if(!A.saving&&train(sch,1,'age')){A.lastAge=G.t;A.saving=false}}else A.saving=false;
+  b=aiTech(o,A,R,df,b,toC,assign,has);
+  if(sch&&sch.done&&!sch.q.length&&!missingStudies(o,G.age[o]||0).length&&(G.age[o]||0)<Math.min(df.maxAge,capAge)&&G.t>(A.lastAge||0)+df.ageGap){const cst=ageCost((G.age[o]||0)+1);A.saving=!(R.f>=cst.f&&R.g>=cst.g);if(!A.saving&&train(sch,1,'age')){A.lastAge=G.t;A.saving=false}}else A.saving=false;
   const towers=has('tower').length,warAny=tribes().some(t=>t!==o&&atWar(o,t));
   b=aiAir(o,A,R,df,b,toC,assign,has,warAny);
   if(!b&&bar&&towers<df.towers&&(warAny||G.t>240)&&R.w>=130&&R.g>=25){const p=toC(55,towers%2?-55:55);b=spiralB('tower',o,p[0],p[1]);if(b)assign(b,1)}
