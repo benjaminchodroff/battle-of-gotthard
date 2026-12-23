@@ -161,11 +161,12 @@ function newGame(){
   const R=rng(seed),nz=noise2(seed);
   const okRes=(x,y)=>x>12&&y>12&&x<MW-12&&y<MW-12&&tile[tileOf(y)*N+tileOf(x)]===0&&!(G.deco&&decoAt(tileOf(x),tileOf(y)))&&!ids.some(t=>D(x,y,G.bases[t][0],G.bases[t][1])<45);
   const put=(k,x,y)=>{if(okRes(x,y))add(k,'n',x,y)};
+  const putNear=(k,x,y)=>{const q=resSpot(x,y,okRes,40);if(q)add(k,'n',q[0],q[1])};   // home resources move aside rather than vanish
   const woods=[];
   for(const t of ids){
     const b=G.bases[t];addB('tc',t,Math.round(b[0]/TS-2),Math.round(b[1]/TS-2),1);
     const f=frame(t),dc=f.dc;
-    const cl=(k,a,bb,n,sp)=>{const [cx,cy]=L(f,a,bb);for(let i=0;i<n;i++)put(k,cx+(i%3)*sp-sp,cy+Math.floor(i/3)*sp)};
+    const cl=(k,a,bb,n,sp)=>{const [cx,cy]=L(f,a,bb);for(let i=0;i<n;i++)putNear(k,cx+(i%3)*sp-sp,cy+Math.floor(i/3)*sp)};
     cl('bush',5,97,6,11);cl('bush',dc*.52,63,5,11);cl('bush',120,-110,4,11);
     cl('gold',0,-115,3,14);cl('gold',dc*.44,-148,2,15);cl('gold',dc*.72,22,2,15);
     woods.push(L(f,95,-187),L(f,95,187));
@@ -195,6 +196,7 @@ function newGame(){
   // extra berry and gold patches spread across the land (bigger maps get more)
   for(let q=0;q<Math.round(N*N/2600);q++){const x=40+R()*(MW-80),y=40+R()*(MW-80);if(ids.some(t=>D(x,y,G.bases[t][0],G.bases[t][1])<230))continue;
     const k=R()<.55?'bush':'gold',n=k==='bush'?5:3,sp=k==='bush'?11:14;for(let i=0;i<n;i++)put(k,x+(i%3)*sp-sp,y+Math.floor(i/3)*sp)}
+  evenStarts(ids,okRes,R);
   G.treeCap=Math.round(G.ents.filter(e=>e.k==='tree').length*1.08);G.growT=0;G.spawnT=60+R()*60;
   G.tech={};
   if(typeof placeRelics==='function'){placeRelics();const near=r=>e=>e.k==='tree'&&D(e.x,e.y,r.x,r.y)<14;for(const r of G.relics)G.ents=G.ents.filter(e=>!near(r)(e))}
@@ -204,6 +206,21 @@ function newGame(){
   centerHome();
 }
 
+// a free spot for a resource near (x,y): on open land, not on a ruin, not on top of another resource
+function resSpot(x,y,okRes,r0){for(let r=0;r<=r0;r+=4)for(let k=0;k<(r?10:1);k++){const a=k/10*6.283+r*.37,px=x+Math.cos(a)*r,py=y+Math.sin(a)*r;if(!okRes(px,py))continue;let hit=false;for(const e of G.ents)if(isR(e)&&Math.abs(e.x-px)<9&&Math.abs(e.y-py)<9){hit=true;break}if(!hit)return[px,py]}return null}
+// fair starts: every tribe gets about the same wood, berries and gold close to home.
+// Poorer starts are topped up towards the richest one (within limits), never trimmed.
+const FAIR=[['tree',230,130,215,8,7,9000,2500],['bush',200,70,160,5,11,2400,1500],['gold',200,80,170,2,14,2400,1200]];
+function homeAmt(t,k,rad){const b=G.bases[t];let s=0;for(const e of G.ents)if(e.k===k&&D(e.x,e.y,b[0],b[1])<rad)s+=e.amt;return s}
+function evenStarts(ids,okRes,R){
+  for(const [k,rad,r0,r1,n,sp,cap,floor] of FAIR){
+    const have=ids.map(t=>homeAmt(t,k,rad)),goal=Math.max(floor,Math.min(cap,Math.max(...have))*.85);
+    ids.forEach((t,ix)=>{const b=G.bases[t];let s=have[ix];
+      for(let tries=0;s<goal&&tries<120;tries++){
+        const a=R()*6.283,r=r0+R()*(r1-r0),cx=b[0]+Math.cos(a)*r,cy=b[1]+Math.sin(a)*r;
+        for(let i=0;i<n&&s<goal;i++){const q=resSpot(cx+(i%3)*sp-sp,cy+Math.floor(i/3)*sp,okRes,10);if(!q||D(q[0],q[1],b[0],b[1])>rad-6)continue;
+          add(k,'n',q[0],q[1],k==='tree'?{v:R()}:undefined);s+=ST[k].amt}}})}
+}
 function centerHome(){const b=G.bases[ME]||G.bases.p,c=iso(b[0],b[1]);cam={x:c[0],y:c[1]-30,z:1.1}}
 function aiEntry(t){const df=DF(),w={};G.tribes.forEach(u=>{if(u!==t)w[u]=G.t+df.first*(.5+Math.random()*.5)});return{next:G.t+1,wave:1e9,warAt:w,grief:{}}}
 /* ================= helpers ================= */
