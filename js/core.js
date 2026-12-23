@@ -179,6 +179,7 @@ function newGame(){
   for(let q=0;q<Math.round(N*N/2600);q++){const x=40+R()*(MW-80),y=40+R()*(MW-80);if(ids.some(t=>D(x,y,G.bases[t][0],G.bases[t][1])<230))continue;
     const k=R()<.55?'bush':'gold',n=k==='bush'?5:3,sp=k==='bush'?11:14;for(let i=0;i<n;i++)put(k,x+(i%3)*sp-sp,y+Math.floor(i/3)*sp)}
   G.treeCap=Math.round(G.ents.filter(e=>e.k==='tree').length*1.08);G.growT=0;G.spawnT=60+R()*60;
+  G.tech={};
   if(typeof placeRelics==='function'){placeRelics();const near=r=>e=>e.k==='tree'&&D(e.x,e.y,r.x,r.y)<14;for(const r of G.relics)G.ents=G.ents.filter(e=>!near(r)(e))}
   rebuildGrid();bucketize();buildTreeGrid();
   G.ents.filter(e=>e.k==='vil').forEach(v=>autoGather(v,'f'));
@@ -479,6 +480,7 @@ function update(dt){
   if(gridDirty)rebuildGrid();
   growLand(dt);
   if(typeof relicTick==='function')relicTick(dt);
+  if(typeof techTick==='function')techTick(dt);
   tcAlarm(dt);
   bucketize();
   M=new Map(G.ents.map(e=>[e.id,e]));
@@ -689,7 +691,7 @@ function updU(u,dt){
         if(u.conv===0)chant(u);
         u.conv+=dt;
         if(!T.cv||T.cv.o!==u.o||G.t-T.cv.t>.6)T.cv={o:u.o,p:0,t:G.t};
-        T.cv.p+=dt*(G.magic&&G.magic[u.o]?2:1)*convMul(u.o);T.cv.t=G.t;   // every priest chanting at the same target adds to one shared total
+        T.cv.p+=dt*(G.magic&&G.magic[u.o]?2:1)*convMul(u.o)/(T.k==='vil'&&has(T.o,'quarantine')?1.25:1);T.cv.t=G.t;   // every priest chanting at the same target adds to one shared total
         u.spot=(u.spot||0)-dt;if(u.spot<=0){u.spot=.5;spotted(u,T)}
         if(T.cv.p>=4){
           const was=T.o;T.o=u.o;T.cmd=null;T.carry=null;T.wanted=null;T.cv=null;if(T.k==='pri')T.conv=0;if(has(u.o,'art')){T.hp=T.mhp;T.art=1}
@@ -714,7 +716,7 @@ function updU(u,dt){
       }
       break;}
     case 'build':{
-      if(!T||!alive(T)||T.o!==u.o){u.cmd=null;break}
+      if(!T||!alive(T)||T.o!==u.o||(T.k==='monument')!==(u.k==='pri')){u.cmd=null;break} // only priests build monuments, and only monuments
       if(T.done){afterBuild(u,T);break}
       if(stepTo(u,T,s.r+3,dt)){
         const bs=ST[T.k];u.work=1;
@@ -752,7 +754,7 @@ function tcAlarm(dt){
   }
 }
 function afterBuild(u,T){
-  u.cmd=null;
+  u.cmd=null;if(u.k==='pri')return;
   const other=G.ents.find(b=>b.o===u.o&&isB(b)&&!b.done&&b!==T&&D(b.x,b.y,u.x,u.y)<60);
   if(other){u.cmd={t:'build',id:other.id};return}
   if(T.k==='farm'&&farmFree(T,u)){u.cmd={t:'gather',id:T.id,r:'f'};return}
@@ -763,7 +765,7 @@ function afterBuild(u,T){
 function gather(u,c,T,dt){
   const s=ST[u.k];
   const valid=T&&alive(T)&&(isR(T)||T.k==='farm'&&T.o===u.o&&T.done);
-  if(u.carry&&(u.carry.n>=(ST[u.k].ship?15:10)||!valid)){
+  if(u.carry&&(u.carry.n>=carryCap(u)||!valid)){
     const sh=!!ST[u.k].ship,drop=sh?dockFor(u):nearest(u,e=>e.o===u.o&&ST[e.k].drop&&e.done);
     if(!drop){u.cmd=null;return}
     // boats unload from anywhere close to the dock, so a crowd at the dock doesn't jam
