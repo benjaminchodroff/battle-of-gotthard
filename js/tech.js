@@ -278,7 +278,7 @@ const monumentsOf=o=>G.ents.filter(e=>e.o===o&&e.k==='monument'&&alive(e)).lengt
 const monBoost=o=>1+.15+(has(o,'embalming')?.1:0);
 // once a second: soldiers and buildings near one of their tribe's finished monuments get the bonus max health
 function techTick(dt){
-  G.monT=(G.monT||0)-dt;if(G.monT>0)return;G.monT=1;
+  G.monT=(G.monT||0)-dt;if(G.monT>0)return;G.monT=1;loveTick();
   const mons={};for(const e of G.ents)if(e.k==='monument'&&e.done&&alive(e))(mons[e.o]=mons[e.o]||[]).push(e);
   for(const e of G.ents){
     if(!(e.k==='sol'||isB(e))||e.o==='n'||!e.mhp||e.k==='monument')continue;
@@ -309,3 +309,20 @@ TECHB.monument=b=>{
   ctx.globalAlpha=.4+.3*Math.sin(G.t*3+b.id);ctx.fillStyle='#9fe8ff';ctx.fillRect(sx-1,sy-80,2,22);ctx.globalAlpha=1;circ(sx,sy-60,2.4,tc[0]);
 };
 SHORT.monument='Monument';
+
+/* ---- villagers in love: a woman and a man from different tribes who meet share a kiss,
+   and the mother's tribe gains a villager for free if its houses have room ---- */
+const LOVE_DIST=14,LOVE_CD=120;
+function loveTick(){
+  const vs=G.ents.filter(e=>e.k==='vil'&&alive(e)&&!e.away&&e.o!=='n'&&G.t>(e.loveT||0));
+  for(const a of vs){if(!isFem(a)||G.t<=(a.loveT||0))continue;
+    for(const m of vs){if(m.o===a.o||isFem(m)||G.t<=(m.loveT||0)||Math.abs(m.x-a.x)>LOVE_DIST||Math.abs(m.y-a.y)>LOVE_DIST||D(a.x,a.y,m.x,m.y)>LOVE_DIST)continue;
+      a.loveT=m.loveT=G.t+LOVE_CD;emitFx({x:(a.x+m.x)/2,y:(a.y+m.y)/2,l:1.6,k:'heart'});
+      if(popOf(a.o)<popCap(a.o)){const c=add('vil',a.o,a.x+4,a.y+4);M.set(c.id,c);autoGather(c,'f');tell(a.o,'Two villagers from different tribes fell in love: a baby joins your tribe!');if(a.o===ME)pings.push({x:a.x,y:a.y,l:1.2,c:'#ff7aa8'})}
+      break}
+  }
+}
+function drawTechFx(f,sx,sy){
+  if(f.k!=='heart')return false;
+  const t=1.6-f.l,y=sy-18-t*14,s=4+Math.min(1,t*3)*2;ctx.globalAlpha=Math.min(1,f.l*1.2);ctx.fillStyle='#ff5c8a';
+  ctx.beginPath();ctx.moveTo(sx,y+s*.9);ctx.bezierCurveTo(sx-s*1.6,y-s*.2,sx-s*.6,y-s*1.4,sx,y-s*.45);ctx.bezierCurveTo(sx+s*.6,y-s*1.4,sx+s*1.6,y-s*.2,sx,y+s*.9);ctx.fill();ctx.globalAlpha=1;return true}

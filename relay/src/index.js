@@ -39,6 +39,24 @@ export default {
     const allowed = (env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
     const cors = { "Access-Control-Allow-Origin": allowed.includes(origin) ? origin : allowed[0] || "*" };
     if (url.pathname === "/" || url.pathname === "") return new Response("Battle of Gotthard relay is running.", { headers: { "content-type": "text/plain", ...cors } });
+    // anonymous error reports from the game (no names or personal data): the last 200 are kept
+    if (url.pathname === "/report") {
+      if (req.method === "OPTIONS") return new Response(null, { headers: { ...cors, "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "content-type" } });
+      if (req.method !== "POST" || (allowed.length && !allowed.includes(origin))) return new Response("No", { status: 403, headers: cors });
+      let d; try { d = await req.json(); } catch { return new Response("Bad", { status: 400, headers: cors }); }
+      const r = { m: clean(d.m, 400), v: clean(d.v, 40), ua: clean(d.ua, 80), w: clean(d.w, 60) };
+      if (r.m) await env.LOBBY.get(env.LOBBY.idFromName("lobby")).report(r);
+      return new Response("ok", { headers: cors });
+    }
+    // view the reports at /reports?key=… once a REPORT_KEY secret is set on the Worker
+    if (url.pathname === "/reports") {
+      if (!env.REPORT_KEY || url.searchParams.get("key") !== env.REPORT_KEY) return new Response("Not found", { status: 404 });
+      const list = await env.LOBBY.get(env.LOBBY.idFromName("lobby")).reports();
+      if (url.searchParams.get("format") === "json") return Response.json(list);
+      const e = (x) => String(x || "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+      const rows = list.slice().reverse().map((r) => `<tr><td>${new Date(r.at).toISOString().slice(0, 16).replace("T", " ")}</td><td>${r.n > 1 ? r.n + "×" : ""}</td><td>${e(r.v)}</td><td>${e(r.ua)}</td><td>${e(r.w)}</td><td><code>${e(r.m)}</code></td></tr>`).join("");
+      return new Response(`<!doctype html><meta name=viewport content="width=device-width"><title>Battle of Gotthard errors</title><style>body{font:13px system-ui;margin:12px}td{border-bottom:1px solid #ddd;padding:4px;vertical-align:top}code{white-space:pre-wrap}</style><h2>Error reports (${list.length})</h2><table>${rows}</table>`, { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
     const ws = req.headers.get("Upgrade") === "websocket";
     if (ws && allowed.length && origin && !allowed.includes(origin)) return new Response("Origin not allowed", { status: 403 });
     if (url.pathname === "/lobby") {
@@ -280,6 +298,17 @@ export class Lobby extends DurableObject {
   // op "get": keep this phone's name (or the one it asks for, if it is a leader name), otherwise a random one
   // op "next": rotate to the next leader in the list. Not allowed for 10 minutes after the player chats,
   //   hosts or joins (op "lock"), so nobody can say something and then slip away under a new name.
+  // ---- error reports: identical messages are counted instead of stored twice ----
+  async report(r) {
+    const list = (await this.ctx.storage.get("reports")) || [];
+    const same = list.find((x) => x.m === r.m && x.v === r.v);
+    if (same) { same.n = (same.n || 1) + 1; same.at = Date.now(); same.ua = r.ua; same.w = r.w; }
+    else list.push({ ...r, n: 1, at: Date.now() });
+    while (list.length > 200) list.shift();
+    await this.ctx.storage.put("reports", list);
+  }
+  async reports() { return (await this.ctx.storage.get("reports")) || []; }
+
   async playerName(ws, d) {
     const a = ws.deserializeAttachment() || {};
     if (!a.device) return;
