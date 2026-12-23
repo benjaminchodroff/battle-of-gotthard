@@ -202,7 +202,7 @@ function draw(dt){
   fx=fx.filter(f=>(f.l-=dt)>0);
   for(const f of fx){
     const [sx,sy]=iso(f.x,f.y);ctx.globalAlpha=Math.min(1,f.l*1.5);
-    if(drawAirFx(f,sx,sy)||drawRelicFx(f,sx,sy)){}
+    if(drawAirFx(f,sx,sy)||drawRelicFx(f,sx,sy)||drawTechFx(f,sx,sy)){}
     else if(f.k==='conv'){for(let i=0;i<10;i++){const a=i*.628+G.t*2,r=(1-f.l)*16;circ(sx+Math.cos(a)*r,sy-10+Math.sin(a)*r*.6,1.3,'#f2c641')}ctx.strokeStyle=f.c;ctx.lineWidth=1.6;ctx.beginPath();ctx.ellipse(sx,sy-6,(1-f.l)*18,(1-f.l)*9,0,0,7);ctx.stroke()}
     else if(f.k==='boom'){for(let i=0;i<8;i++){circ(sx+Math.cos(i*.8)*(1.2-f.l)*20,sy-10-(1.2-f.l)*18+Math.sin(i*1.7)*6,4*f.l,'rgba(90,80,70,.6)')}}
     else circ(sx,sy-3,3*f.l+1,f.c);
@@ -226,8 +226,10 @@ function drawMini(){
   mctx.strokeStyle='#fff';mctx.lineWidth=2/(s*MS)*.6;mctx.strokeRect(cam.x-cw/2/cam.z,cam.y-ch/2/cam.z,cw/cam.z,ch/cam.z);
 }
 /* ================= layout & loop ================= */
+// automatic quality: when frames come too slowly the map is drawn at a lower resolution, and sharper again once there's headroom
+const QS=[1,.82,.68,.55];let QL=0,frameMs=16,slowT=0,fastT=0;
 function fit(){
-  const st=$('stage');cw=st.clientWidth;ch=st.clientHeight;dpr=Math.min(3,window.devicePixelRatio||1);
+  const st=$('stage');cw=st.clientWidth;ch=st.clientHeight;dpr=Math.max(1,Math.min(3,window.devicePixelRatio||1)*QS[QL]);
   cv.width=Math.round(cw*dpr);cv.height=Math.round(ch*dpr);
   mm.width=Math.round(150*Math.min(2,dpr));mm.height=Math.round(79*Math.min(2,dpr));
 }
@@ -236,7 +238,18 @@ new ResizeObserver(fit).observe($('stage'));
 let last=performance.now(),uiT=0;
 const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const ERRS=[];
-function logErr(e){console.error(e);const m=String(e&&e.message||e)+' @ '+String(e&&e.stack||'').split('\n')[1]?.trim();if(ERRS[ERRS.length-1]!==m){ERRS.push(m);if(ERRS.length>5)ERRS.shift()}}
+function logErr(e){console.error(e);const m=String(e&&e.message||e)+' @ '+String(e&&e.stack||'').split('\n')[1]?.trim();if(ERRS[ERRS.length-1]!==m){ERRS.push(m);if(ERRS.length>5)ERRS.shift();sendReport(m)}}
+// send each new error once to the relay so it can be fixed (anonymous: the error text, game version, phone type and screen)
+const SENT=new Set();
+function sendReport(m){
+  try{if(SENT.has(m)||SENT.size>=8||typeof relayBase!=='function'||!relayBase())return;SENT.add(m);
+    const ua=navigator.userAgent,dev=/iPhone/.test(ua)?'iPhone':/iPad/.test(ua)?'iPad':/Android/.test(ua)?'Android':/Mac/.test(ua)?'Mac':/Windows/.test(ua)?'Windows':'other',os=(ua.match(/OS (\d+[_.]\d+)/)||ua.match(/Android (\d+)/)||[])[1]||'';
+    const go=v=>fetch(relayBase().replace(/^ws/,'http')+'/report',{method:'POST',keepalive:true,headers:{'content-type':'application/json'},body:JSON.stringify({m,v,ua:dev+' '+os.replace('_','.')+(matchMedia('(display-mode: standalone)').matches?' installed':''),w:innerWidth+'x'+innerHeight+' '+(G?(OPT.size||'')+' age '+(G.age&&G.age[ME]||0)+(NET.role?' mp':''):'menu')})}).catch(()=>{});
+    // the game version is the offline-cache name, which the deploy stamps with the commit
+    (window.caches?caches.keys():Promise.resolve([])).then(ks=>go((ks.find(k=>/^gotthard-[0-9a-f]{6,}/.test(k))||'').replace('gotthard-',''))).catch(()=>go(''))}catch(x){}
+}
+addEventListener('error',ev=>{try{logErr(ev.error||ev.message)}catch(x){}});
+addEventListener('unhandledrejection',ev=>{try{logErr(ev.reason)}catch(x){}});
 // If iOS drops the canvas (memory pressure), redraw the terrain when it comes back
 cv.addEventListener('contextrestored',()=>{try{if(G){buildTerrain();ui(true)}}catch(e){logErr(e)}});
 // Keep the game in portrait: lock where the browser allows it (installed Android app); elsewhere the
@@ -253,7 +266,11 @@ addEventListener('resize',onRotate);addEventListener('orientationchange',onRotat
 document.addEventListener('pointerdown',()=>{try{screen.orientation&&screen.orientation.lock&&screen.orientation.lock('portrait').catch(()=>{})}catch(e){}},{once:true});
 let menuDrawT=0,fogT=0;
 function loop(now){
-  const dt=Math.min(.05,(now-last)/1000);last=now;
+  const raw=now-last,dt=Math.min(.05,raw/1000);last=now;
+  if(running&&G&&!G.over&&raw<250&&!document.hidden){frameMs=frameMs*.94+raw*.06;
+    if(frameMs>27){slowT+=raw;fastT=0;if(slowT>2500&&QL<QS.length-1){QL++;slowT=0;frameMs=20;fit()}}
+    else if(frameMs<18.5){fastT+=raw;slowT=0;if(fastT>12000&&QL>0){QL--;fastT=0;fit()}}
+    else{slowT=Math.max(0,slowT-raw);fastT=0}}
   // behind menus the map only needs ~8 frames a second: saves battery and keeps the music smooth
   if(G&&$('app').classList.contains('menu')&&!running){menuDrawT+=dt;if(menuDrawT<.12){requestAnimationFrame(loop);return}menuDrawT=0}
   if(G){
@@ -308,11 +325,14 @@ function intro(){
   ${installHint()}
   <div style="display:grid;gap:10px;margin-top:18px">
   ${g?`<button class="big" id="resume">Resume battle<small style="display:block;font-size:12px;font-weight:600;opacity:.75">${AGES[G.age&&G.age[ME]||0]} Age · ${cap(G.diff||'easy')} · ${Math.floor(G.t/60)} min · saved</small></button>`:''}
-  <button class="big${g?' alt':''}" id="solo">${g?'New single player game':'Single player'}</button>${mpSupported()?'<button class="big alt" id="mp">Multiplayer</button>':''}</div>`,true);
+  ${(()=>{const m=typeof mpSaved==='function'&&relayBase()&&mpSaved();return m?`<button class="big alt" id="rmp">Resume online game<small style="display:block;font-size:12px;font-weight:600;opacity:.75">${esc(m.gname||m.room)} · ${Math.floor(m.G.t/60)} min · saved</small></button>`:''})()}
+  <button class="big${g?' alt':''}" id="solo">${g?'New single player game':'Single player'}</button>${mpSupported()?'<button class="big alt" id="mp">Multiplayer</button>':''}<button class="big alt" id="howto">How to play</button></div>`,true);
   wireInstall();
   $('resume')&&($('resume').onclick=()=>{startAudio();hideOv();running=true;ui(true);drawMini()});
   $('solo').onclick=()=>{startAudio();soloSetup()};
+  $('rmp')&&($('rmp').onclick=()=>{startAudio();resumeOnline()});
   $('mp')&&($('mp').onclick=()=>{startAudio();mpMenu()});
+  $('howto').onclick=()=>{startAudio();showHelp(()=>intro())};
 }
 function soloSetup(){
   overlay(`<h1 style="font-size:30px">Single player</h1>
@@ -344,6 +364,7 @@ function diplomacy(){
 }
 $('dip').onclick=diplomacy;
 function end(r){
+  try{if(NET.role==='host')localStorage.removeItem('bog-mp-save')}catch(e){}
   G.over=r;running=false;if(!NET.role)clearSave();
   overlay(`<h1>${r==='win'?'Victory':'Defeat'}</h1><p>${r==='win'?'Every rival Town Center has fallen.':'Your Town Center has fallen.'} ${cap(G.diff||'easy')} · ${cap(OPT.size)} map · Battle time ${Math.floor(G.t/60)}:${String(Math.floor(G.t%60)).padStart(2,'0')}.</p>${r==='win'&&!NET.role?'<button class="big" id="playon">Play on with a new tribe</button>':''}<button class="big${r==='win'&&!NET.role?' alt':''}" id="again">Play again</button>`,true);
   const po=$('playon');if(po)po.onclick=()=>{if(playOn()){hideOv();running=true;ui(true);drawMini()}else msg('There is no room for a new tribe')};
@@ -369,20 +390,26 @@ function pauseMenu(){
   const tg=(id,on,label)=>`<button class="big alt tog" id="${id}" aria-pressed="${on}">${label}: ${on?'On':'Off'}</button>`;
   overlay(`<h1 style="font-size:30px">Settings</h1><p>Game paused · ${cap(OPT.size)} map · ${Math.floor(G.t/60)}:${String(Math.floor(G.t%60)).padStart(2,'0')}</p>
   ${seg('gdiff',['easy','normal','hard'],'Difficulty')}
-  <div style="display:grid;gap:8px;margin:16px 0">${tg('snd',OPT.sound!==false,'Sound effects')}${tg('mus',OPT.music!==false,'Menu music')}</div>
+  <div style="display:grid;gap:8px;margin:16px 0">${tg('snd',OPT.sound!==false,'Sound effects')}${tg('mus',OPT.music!==false,'Menu music')}<button class="big alt" id="howto">How to play</button></div>
   ${ERRS.length?`<details><summary class="dd">Error report (${ERRS.length})</summary><pre class="dd" style="white-space:pre-wrap;font-size:11px">${ERRS.map(esc).join('\n')}</pre></details>`:''}
   <div style="display:flex;gap:8px;justify-content:center"><button class="big" id="res">Resume</button><button class="big alt" id="quit">Save &amp; exit</button></div>`,true);
   document.querySelectorAll('.seg button[data-k="gdiff"]').forEach(b=>{b.setAttribute('aria-checked',String(b.dataset.v===(G.diff||'easy')));b.onclick=()=>{G.diff=b.dataset.v;OPT.diff=b.dataset.v;try{localStorage.setItem('bog-opt',JSON.stringify(OPT))}catch(e){}pauseMenu()}});
   $('snd').onclick=()=>{setSound(OPT.sound===false);pauseMenu()};
   $('mus').onclick=()=>{setMusic(OPT.music===false);pauseMenu()};
+  $('howto').onclick=()=>showHelp(()=>pauseMenu());
   $('res').onclick=()=>{hideOv();running=true};
   $('quit').onclick=()=>{saveGame();intro();msg('Battle saved. Tap Resume battle to carry on.')};
 }
 $('pause').onclick=pauseMenu;
 
+// put a saved game back in place (single player or a hosted online game)
+function restoreG(d){
+  if(!(d&&d.G&&!d.G.over&&d.G.seed&&d.G.tribes))return false;
+  G=d.G;setTimeout(()=>{try{buildTreeGrid()}catch(e){}},0);G.age=G.age||{};G.rel=G.rel||{};G.sat=G.sat||{};G.tpt=G.tpt||{};G.pend=G.pend||[];G.magic=G.magic||{};if(!G.tech){G.legacy=1;G.tech={};for(const t of G.tribes)grantUpTo(t,G.age[t]||0)}G.relicHint=G.relicHint||{};if(!G.relics){try{placeRelics()}catch(e){G.relics=[]}}G.pid=G.pid||1;setSize(G.N);POP=[0,360,240,180][G.foes];sel=d.sel||[];if(d.cam)cam=d.cam;buildTiles();gridDirty=true;rebuildGrid();bucketize();M=new Map(G.ents.map(e=>[e.id,e]));return true;
+}
 function start(d){
   fit();
-  if(d&&d.G&&!d.G.over&&d.G.seed&&d.G.tribes){G=d.G;setTimeout(()=>{try{buildTreeGrid()}catch(e){}},0);G.age=G.age||{};G.rel=G.rel||{};G.sat=G.sat||{};G.tpt=G.tpt||{};G.pend=G.pend||[];G.magic=G.magic||{};if(!G.tech){G.legacy=1;G.tech={};for(const t of G.tribes)grantUpTo(t,G.age[t]||0)}G.relicHint=G.relicHint||{};if(!G.relics){try{placeRelics()}catch(e){G.relics=[]}}G.pid=G.pid||1;setSize(G.N);POP=[0,360,240,180][G.foes];sel=d.sel||[];if(d.cam)cam=d.cam;buildTiles();gridDirty=true;rebuildGrid();bucketize();M=new Map(G.ents.map(e=>[e.id,e]));intro(true)}
+  if(restoreG(d))intro(true)
   else{newGame();M=new Map(G.ents.map(e=>[e.id,e]));intro()}
   buildTerrain();ui(true);drawMini();requestAnimationFrame(loop);
 }
@@ -398,7 +425,7 @@ function loadSave(){try{const d=JSON.parse(localStorage.getItem(SAVE_KEY)||'null
 setInterval(()=>{if(running)saveGame()},15000);
 // leaving the app: save, pause a solo game behind the Settings screen, and silence all sound until it's back in focus
 function appAway(){
-  saveGame();
+  saveGame();try{mpSave()}catch(e){}
   if(G&&running&&!G.over&&!NET.role){try{pauseMenu()}catch(e){running=false}}
   try{if(AU.ctx&&AU.ctx.state==='running')AU.ctx.suspend()}catch(e){}
 }
