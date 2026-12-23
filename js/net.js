@@ -131,7 +131,7 @@ function sendInfo(force){
   const now=Date.now();if(!force&&now-infoT<800)return;infoT=now;
   const st=NET.settings,status=NET.phase==='game'?'playing':NET.phase==='paused'?'paused':'waiting';
   try{NET.ws.send('!info|'+JSON.stringify({public:st.pub!=='private',wanted:st.wanted||2,bots:st.ai||0,size:st.size,diff:st.diff,status,
-    idle:Math.floor((Date.now()-(NET.lastUse||Date.now()))/1000),minutes:status==='waiting'||!G?0:Math.floor(G.t/60),age:status==='waiting'?'':leadAge(),host:NET.name,locked:!!st.locked,extra:{}}))}catch(e){}
+    idle:Math.floor((Date.now()-(NET.lastUse||Date.now()))/1000),minutes:status==='waiting'||!G?0:Math.floor(G.t/60),age:status==='waiting'?'':leadAge(),host:NET.name,locked:!!st.locked,extra:{land:st.land||'europe'}}))}catch(e){}
 }
 setInterval(()=>{sendInfo(true);if(NET.online&&NET.room&&(NET.role==='host'||NET.role==='client')&&NET.phase&&NET.phase!=='lobby'){const g=myGames().find(x=>x.code===NET.room);rememberGame(NET.room,g&&g.name)}
   // close a waiting room nobody has touched for 30 minutes
@@ -229,7 +229,7 @@ function closeLobby(){const w=NET.lws;NET.lws=null;try{w&&w.close()}catch(e){}}
 function gameRow(g,mine){
   const playing=g.status!=='waiting',free=g.wanted-g.joined,canJoin=!playing&&free>0&&!g.locked;
   const btn=mine?`<button class="sm" data-jn="${g.code}">Rejoin</button>`:canJoin?`<button class="sm" data-jn="${g.code}">Join</button>`:`<button class="sm" disabled>${playing?'Playing':g.locked?'Locked':'Full'}</button>`;
-  const bits=[`${g.joined}/${g.wanted} players`,g.bots?`${g.bots} computer${g.bots>1?'s':''}`:'',cap(g.size||''),cap(g.diff||''),playing?`${g.minutes} min · ${g.age||''} Age`:'Waiting'].filter(Boolean).join(' · ');
+  const bits=[LANDS[g.extra&&g.extra.land]||'',`${g.joined}/${g.wanted} players`,g.bots?`${g.bots} computer${g.bots>1?'s':''}`:'',cap(g.size||''),cap(g.diff||''),playing?`${g.minutes} min · ${g.age||''} Age`:'Waiting'].filter(Boolean).join(' · ');
   return `<div class="trow"><div><b>${esc(g.name)}</b>${g.locked?' 🔒':''}<small>${esc(g.host)}${g.region?' · '+esc(g.region):''}</small><small>${esc(bits)}</small></div>${btn}</div>`;
 }
 function renderGames(){
@@ -258,7 +258,7 @@ function lockName(){try{NET.lws&&NET.lws.readyState===1&&NET.lws.send(JSON.strin
 /* ---------- host ---------- */
 function hostStart(){
   keepAwake();NET.role='host';NET.gid=Math.random().toString(36).slice(2,8);NET.peers=[];NET.chat=[];NET.phase='lobby';ME='p';
-  NET.settings={diff:OPT.diff,size:OPT.size,ai:0};
+  NET.settings={diff:OPT.diff,size:OPT.size,land:OPT.land||'europe',ai:0};
   sysChat('Waiting room open. Tap Add a player to pair a phone.');showLobby();
 }
 async function hostOffer(peer){
@@ -323,7 +323,7 @@ function hostBegin(){
   if(NET.phase!=='lobby')return; // already starting
   const ps=NET.peers.filter(p=>!p.kicked&&p.connected);
   ps.forEach((p,i)=>p.tribe=SLOTS[i+1]);NET.peers=ps;
-  OPT.diff=NET.settings.diff;OPT.size=NET.settings.size;
+  OPT.diff=NET.settings.diff;OPT.size=NET.settings.size;OPT.land=NET.settings.land||'europe';
   NET.game={humans:['p',...ps.map(p=>p.tribe)],ai:Math.min(NET.settings.ai,3-ps.length)};
   if(NET.game.humans.length+NET.game.ai<2)NET.game.ai=1;
   // start handshake: build the world, send it to every guest, wait until each confirms it arrived
@@ -353,14 +353,14 @@ function ser(e){
     if(e.conv)o.cv=Math.round(e.conv*10)/10;if(e.faith)o.fa=Math.round(e.faith);if(e.away)o.aw=1;if(e.swing)o.sw=1;if(e.wanted)o.wd=e.wanted}
   return o;
 }
-function meta(){return{seed:G.seed,N:G.N,foes:G.foes,sea:G.sea,diff:G.diff,tribes:G.tribes,bases:G.bases,humans:G.humans,size:OPT.size}}
+function meta(){return{seed:G.seed,N:G.N,foes:G.foes,rf:G.rf,land:G.land,deco:G.deco,colors:G.colors,sea:G.sea,diff:G.diff,tribes:G.tribes,bases:G.bases,humans:G.humans,size:OPT.size}}
 // World updates to guests, kept small:
 // - each guest only gets the units its tribe can see (plus its own, every explored building and the map's resources),
 // - only entities that changed since that guest's last update,
 // - and only the shared fields (resources, wars, studies…) that changed.
 function sendFrames(force){
   const all=new Map(),strs=new Map();for(const e of G.ents){all.set(e.id,e);strs.set(e.id,JSON.stringify(ser(e)))}
-  const fields={T:Math.round(G.t*100)/100,res:G.res,war:G.war,dead:G.dead,humans:G.humans,over:G.over||null,age:G.age,rel:G.rel,pend:G.pend,sat:G.sat,tpt:G.tpt,tech:G.tech,tribes:G.tribes,bases:G.bases,relics:G.relics,magic:G.magic};
+  const fields={T:Math.round(G.t*100)/100,res:G.res,war:G.war,dead:G.dead,humans:G.humans,over:G.over||null,age:G.age,rel:G.rel,pend:G.pend,sat:G.sat,tpt:G.tpt,tech:G.tech,colors:G.colors,tribes:G.tribes,bases:G.bases,relics:G.relics,magic:G.magic};
   const fstr={};for(const k in fields)fstr[k]=JSON.stringify(fields[k]===undefined?null:fields[k]);
   const lastF=NET.lastF||{},chF={T:fields.T};for(const k in fstr)if(k!=='T'&&lastF[k]!==fstr[k])chF[k]=fields[k];
   // guests always need these each update (cheap, and older guests expect them)
@@ -422,8 +422,8 @@ function clientRecv(d){
 }
 function loadFull(d){
   const m=d.m;setSize(m.N);OPT.size=m.size||OPT.size;
-  G={cl:1,t:0,nid:0,seed:m.seed,N:m.N,foes:m.foes,sea:m.sea,diff:m.diff,tribes:m.tribes,bases:m.bases,humans:m.humans,ents:[],res:{},war:{},dead:{},ai:{},over:null};
-  POP=[0,360,240,180][m.foes];
+  G={cl:1,t:0,nid:0,seed:m.seed,N:m.N,foes:m.foes,rf:m.rf,land:m.land||'europe',deco:m.deco||[],colors:m.colors,sea:m.sea,diff:m.diff,tribes:m.tribes,bases:m.bases,humans:m.humans,ents:[],res:{},war:{},dead:{},ai:{},over:null};
+  POP=[0,360,240,180][m.foes];applyColors();
   buildTiles();blk=base.slice();M=new Map();
   applySnap(d.s,d.e,[]);rebuildGrid();
   buildTerrain();centerHome();sel=[];placing=null;ghost=null;fx=[];arrows=[];pings=[];
@@ -432,7 +432,7 @@ function loadFull(d){
   NET.sendHost({t:'gotfull'}); // confirm the world arrived (start handshake)
 }
 function applySnap(s,list,rm){
-  G.t=Math.max(G.t,s.T);if(s.res)G.res=s.res;if(s.war)G.war=s.war;if(s.dead)G.dead=s.dead;if(s.humans)G.humans=s.humans;if(s.age)G.age=s.age;if(s.rel)G.rel=s.rel;if(s.pend)G.pend=s.pend;if(s.sat)G.sat=s.sat;if(s.tpt)G.tpt=s.tpt;if(s.relics)G.relics=s.relics;if(s.tribes)G.tribes=s.tribes;if(s.tech)G.tech=s.tech;if(s.bases)G.bases=s.bases;if(s.magic)G.magic=s.magic;
+  G.t=Math.max(G.t,s.T);if(s.res)G.res=s.res;if(s.war)G.war=s.war;if(s.dead)G.dead=s.dead;if(s.humans)G.humans=s.humans;if(s.age)G.age=s.age;if(s.rel)G.rel=s.rel;if(s.pend)G.pend=s.pend;if(s.sat)G.sat=s.sat;if(s.tpt)G.tpt=s.tpt;if(s.relics)G.relics=s.relics;if(s.tribes)G.tribes=s.tribes;if(s.colors){G.colors=s.colors;applyColors()}if(s.tech)G.tech=s.tech;if(s.bases)G.bases=s.bases;if(s.magic)G.magic=s.magic;
   for(const raw of list){const o=typeof raw==='string'?JSON.parse(raw):raw;let e=M.get(o.id);
     if(!e){e={id:o.id,k:o.k,o:o.o,x:o.x,y:o.y,cmd:null,cd:0};G.ents.push(e);M.set(e.id,e);if(isB(e))gridDirty=true}
     e.o=o.o;e.nx=o.x;e.ny=o.y;e.hp=o.hp;e.mhp=o.mh||0;if(o.a!=null)e.amt=o.a;if(o.v!=null)e.v=o.v;
@@ -581,8 +581,8 @@ function renderLobby(s){
     ${peer&&!p.connected&&p.ever&&paused&&!p.bot?`<button class="sm" data-bt="${p.tribe}">Computer takes over</button>`:''}${peer&&!p.connected&&p.ever&&!NET.online?`<button class="sm" data-rc="${p.tribe}">Reconnect</button>`:''}${peer?`<button class="sm warn" data-kk="${p.tribe}">Remove</button>`:''}</div>`}).join('');
   const st=s.settings||NET.settings,canAdd=host&&!paused&&NET.peers.filter(p=>!p.kicked).length<3;
   const onl=NET.online&&host&&!paused;
-  $('ls').innerHTML=onl?seg2('pub',['public','private'],'Listing',st.pub||'public')+seg2('wanted',[2,3,4],'Players wanted',st.wanted||2)+seg2('ai',[0,1,2,3].filter(n=>n<=4-(st.wanted||2)),'Computer tribes',st.ai)+seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+seg2('size',['small','medium','large'],'Map size',st.size):host&&paused?seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+'<p class="dd">'+cap(st.size)+' map'+(s.bots!=null?' · '+s.bots+' computer tribe'+(s.bots===1?'':'s'):'')+'</p>':host&&!paused?seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+seg2('size',['small','medium','large'],'Map size',st.size)+seg2('ai',[0,1,2,3].filter(n=>n<=3-NET.peers.filter(p=>!p.kicked).length),'Computer tribes',st.ai)
-    :`<p class="dd">${st.wanted?st.wanted+' players · ':''}${cap(st.diff)} · ${cap(st.size)} map · ${s.bots!=null?s.bots:st.ai} computer tribe${(s.bots!=null?s.bots:st.ai)===1?'':'s'}</p>`;
+  $('ls').innerHTML=onl?seg2('pub',['public','private'],'Listing',st.pub||'public')+seg2('wanted',[2,3,4],'Players wanted',st.wanted||2)+seg2('ai',[0,1,2,3].filter(n=>n<=4-(st.wanted||2)),'Computer tribes',st.ai)+seg2('land',Object.keys(LANDS),'Land',st.land||'europe')+seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+seg2('size',['small','medium','large'],'Map size',st.size):host&&paused?seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+'<p class="dd">'+cap(st.size)+' map'+(s.bots!=null?' · '+s.bots+' computer tribe'+(s.bots===1?'':'s'):'')+'</p>':host&&!paused?seg2('land',Object.keys(LANDS),'Land',st.land||'europe')+seg2('diff',['easy','normal','hard'],'Difficulty',st.diff)+seg2('size',['small','medium','large'],'Map size',st.size)+seg2('ai',[0,1,2,3].filter(n=>n<=3-NET.peers.filter(p=>!p.kicked).length),'Computer tribes',st.ai)
+    :`<p class="dd">${st.wanted?st.wanted+' players · ':''}${LANDS[st.land]||'Europe'} · ${cap(st.diff)} · ${cap(st.size)} map · ${s.bots!=null?s.bots:st.ai} computer tribe${(s.bots!=null?s.bots:st.ai)===1?'':'s'}</p>`;
   const me=(s.players||[]).find(p=>p.tribe===ME);
   let acts='';
   if(host){if(canAdd)acts+=`<button class="big alt" id="add">${NET.online?'Pair a nearby phone instead':'Add a player'}</button>`;
@@ -593,7 +593,7 @@ function renderLobby(s){
   else acts+=`<button class="big" id="rdy">${me&&me.ready?'Ready ✓':"I'm ready"}</button>`;
   acts+='<button class="big alt" id="lv">Leave</button>';
   $('la').innerHTML=acts;
-  document.querySelectorAll('#ls .seg button').forEach(b=>b.onclick=()=>{const k=b.dataset.k;NET.settings[k]=k==='ai'||k==='wanted'?+b.dataset.v:b.dataset.v;if(k==='wanted')NET.settings.ai=Math.min(NET.settings.ai,4-NET.settings.wanted);if(k==='pub')renderRoom();if(k==='diff'&&NET.phase!=='lobby'&&G){G.diff=b.dataset.v;sysChat&&sysChat('Difficulty changed to '+cap(b.dataset.v))}lobbyChanged()});
+  document.querySelectorAll('#ls .seg button').forEach(b=>b.onclick=()=>{const k=b.dataset.k;NET.settings[k]=k==='ai'||k==='wanted'?+b.dataset.v:b.dataset.v;if(k==='wanted')NET.settings.ai=Math.min(NET.settings.ai,4-NET.settings.wanted);if(k==='pub')renderRoom();if(k==='land'){OPT.land=b.dataset.v;try{localStorage.setItem('bog-opt',JSON.stringify(OPT))}catch(e){}}if(k==='diff'&&NET.phase!=='lobby'&&G){G.diff=b.dataset.v;sysChat&&sysChat('Difficulty changed to '+cap(b.dataset.v))}lobbyChanged()});
   document.querySelectorAll('[data-kk]').forEach(b=>b.onclick=()=>{if(b.dataset.sure){const p=NET.peers.find(q=>q.tribe===b.dataset.kk);if(p)kick(p)}else{b.dataset.sure=1;b.textContent='Tap to confirm'}});
   document.querySelectorAll('[data-rc]').forEach(b=>b.onclick=()=>{const p=NET.peers.find(q=>q.tribe===b.dataset.rc);if(p){p.rejoin=true;openPair(p)}});
   $('add')&&($('add').onclick=()=>{const t=freeSlot();if(!t)return;const p={tribe:t,name:'',connected:false};NET.peers.push(p);openPair(p)});
