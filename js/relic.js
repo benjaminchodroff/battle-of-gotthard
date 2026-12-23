@@ -57,7 +57,7 @@ function zapCheck(u){
   const id=u.hitBy,fresh=G.t-(u.hitT||-99)<.6;u.hitBy=0;
   if(!fresh||!relicMagic(u.o)||G.t-(u.zapT==null?-99:u.zapT)<ZAP_CD)return;
   const T=M.get(id);
-  if(!T||!alive(T)||T.away||T.o===u.o||T.o==='n'||isR(T)||D(u.x,u.y,T.x,T.y)>ZAP_RANGE)return;
+  if(!T||!alive(T)||T.away||T.o===u.o||T.o==='n'||isR(T)||isAir(T)||D(u.x,u.y,T.x,T.y)>ZAP_RANGE)return; // lightning never strikes aircraft
   T.hp=0;if(isB(T))gridDirty=true;u.zapT=G.t;
   emitFx({x:T.x,y:T.y,l:.7,k:'bolt',air:isAir(T)?1:0});sfx('crash',T.x,T.y);
   tell(u.o,'Lightning struck down an attacking '+(ST[T.k].name||'enemy').toLowerCase()+'!');

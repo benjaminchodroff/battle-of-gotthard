@@ -8,7 +8,7 @@ const VIS={},EXP={};
 let fogCv=null,fogImg=null,visT=0,fogDirty=true;
 function sightOf(e){
   const k=e.k,ag=G.age[e.o]||0;
-  if(k==='tower')return ag>=8?400:230;
+  if(k==='tower')return(ag>=8?400:230)*(has(e.o,'telegraph')?1.25:1);
   if(k==='tc')return 130;
   if(k==='airport')return 150;
   if(isAir(e))return 150;
