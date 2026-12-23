@@ -50,13 +50,14 @@ Every game is played in one of five lands, picked in single-player setup or by t
 | Land | Water | Ground and trees | Ruins and plants |
 |---|---|---|---|
 | Europe (the Swiss Alps) | rivers and a round inland sea | green meadows, pines and broadleaf trees | castle ruins, alpine chapels, standing stones, haystacks; edelweiss and gentians |
-| Egypt | the Nile running north to south, the Red Sea along the east | sand, with green banks along the Nile; date palms crowd the river, acacias in the desert | pyramids (often in groups), a sphinx, fallen obelisks; papyrus |
+| Egypt | the Nile running north to south, the Red Sea along the east, and the Canal of the Pharaohs joining them in the north (with one ford) | sand, with green banks along the Nile; date palms crowd the river, acacias in the desert | pyramids (often in groups), a sphinx, fallen obelisks; papyrus |
 | India (Varanasi) | the Ganges in a wide crescent, a bay to the south | lush green with red earth; banyan and mango trees | stone temple ruins (shikhara), pavilions (chhatri), stepped ghats on the river bank; marigolds, tulsi, lotus pads |
 | China | a winding river, the coast along the north | deep green; pines and bamboo | pagoda ruins, broken wall sections, rice terraces; bamboo clumps, tea bushes |
 | Mexico | a lake in the valley with a river through it | dry hills with patches of jungle; ceiba trees and palms | step pyramids, colossal stone heads, carved stelae; cacti, agave, prickly pear |
 
 - Ruins can't be built on, but units walk past them. Plants are only drawn on the ground.
 - Europe and Mexico have their sea or lake on medium and large maps. Egypt, India and China always have theirs.
+- Boats only head for water they can actually reach: fishing boats pick shoals and docks on the same body of water, trade cogs sail to a map edge on their own water, and warships only chase targets they can sail to. In every land the rivers and the sea join up, so boats can go anywhere on the water.
 - Everything is made from the game's seed, so every phone in a multiplayer game sees the same map.
 
 ### Starting spots and colours

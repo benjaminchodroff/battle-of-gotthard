@@ -10,7 +10,10 @@ const LAND=()=>(G&&G.land)||'europe';
 // rivers as [distance across, distance along, ford spacing]; null means the classic layout
 function landRivs(i,j){
   const c=(N-1)/2,L=LAND();
-  if(L==='egypt')return[[i-c*.86-(3*Math.sin(j*.08)+1.4*Math.sin(j*.21+1)),j-c,.3*N]];          // the Nile, south to north
+  if(L==='egypt'){
+    // the Nile, south to north, and the ancient Canal of the Pharaohs joining it to the Red Sea in the north
+    const nx=c*.86+3*Math.sin(j*.08)+1.4*Math.sin(j*.21+1),cj=N*.2+1.2*Math.sin(i*.19),cnx=c*.86+3*Math.sin(cj*.08)+1.4*Math.sin(cj*.21+1);
+    return[[i-nx,j-c,.3*N],[i>cnx-1?(j-cj)*1.15:99,i-(cnx+N)/2,N]]}
   if(L==='india'){const cx=c+N*.5,cy=c-N*.18,R0=N*.62,a=Math.atan2(j-cy,i-cx);return[[(Math.hypot(i-cx,j-cy)-R0-1.3*Math.sin(a*9))*.62,(a+2.2)*R0,.3*N]]} // the Ganges' wide crescent bend
   if(L==='china'){const u=(i-j)/1.414,v=(i+j-(N-1))/1.414;return[[u-(5*Math.sin(v*.06)+2*Math.sin(v*.17)),v,.28*N]]}           // a winding river
   if(L==='mexico')return[[j-c-(2.6*Math.sin(i*.14)+1.2*Math.sin(i*.33)),i-c,.3*N]];               // a river through the valley and its lake
