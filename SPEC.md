@@ -80,7 +80,10 @@ Attack grows by ×1.12 for each age reached. That multiplier also scales the hea
 | Satellite | – | beam | map | 500 food, 800 gold | Airport (Interstellar) | One per tribe; the beam recharges every 90 s |
 
 ### Healing
-Villagers, soldiers and priests heal over time. After 6 seconds without taking damage, a unit recovers to full health in about a minute.
+Villagers, soldiers and priests only heal once their tribe has a finished **hospital** (from the Bronze Age). Then, after 6 seconds without taking damage, a unit recovers to full health in about a minute, anywhere on the map. Within 130 px of a hospital it heals twice as fast, and the Medicine study doubles both rates.
+
+### Villagers
+Villagers are a random mix of women and men. Which one each villager is comes from its id, so every phone in a multiplayer game shows the same.
 
 ### Selection and commands
 - Tap a unit to select it, or drag a box around several.
@@ -105,9 +108,25 @@ Villagers, soldiers and priests heal over time. After 6 seconds without taking d
 | Dock | 250 | 100 wood | Ships; must be on the coast |
 | Watchtower | 350 | 100 wood, 25 gold | Shoots arrows (range 85); becomes anti-air radar from the Flight Age |
 | Fence | 160 | 5 wood per tile | Blocks everyone, including your own units; tap a fence to open it as a gate |
-| School | 300 | 160 wood | Researches the next age |
+| School | 300 | 160 wood | Studies and the next age |
+| Hospital | 320 | 150 wood, 50 gold | Bronze Age; units heal (see Healing) |
+| House | see Housing | see Housing | Room for your population |
 | Airport | 500 | 250 wood, 100 gold | Flight Age; aircraft and the satellite |
 | Teleporter | 300 | 150 wood, 150 gold | Interstellar; units step between pads |
+
+### Housing
+The Town Center houses 10. Each finished house adds room, up to the overall maximum in section 7. The build menu offers the best house your age allows, and an older house can be upgraded in place (12 s) for the new type's cost.
+
+| House | From age | Room | Cost | HP |
+|---|---|---|---|---|
+| Hut | Stone | 5 | 30 wood | 150 |
+| Cottage | Bronze | 8 | 50 wood | 220 |
+| Townhouse | Writing | 12 | 80 wood, 10 gold | 300 |
+| Apartment block | Industrial | 20 | 120 wood, 40 gold | 420 |
+| Arcology | Space | 40 | 200 wood, 120 gold | 600 |
+
+### Town Center shield
+From the Steam Age, a Town Center can raise a **reflective shield** (200 wood, 300 gold, 30 s) from its panel. Satellite beams bounce off a shielded Town Center, and bombs do half damage to it. Temples always take half damage from beams and bombs.
 
 ### Placement
 - Choosing a building shows its outline straight away at a suggested spot in front of the village.
@@ -126,7 +145,23 @@ Villagers, soldiers and priests heal over time. After 6 seconds without taking d
 
 The eleven ages are: Stone, Copper, Bronze, Iron, Writing, Enlightenment, Industrial, Steam, Flight, Space, Interstellar.
 
-- **How to advance:** research at the **School**. The cost of age *a* is about 250 × 1.35^(a−1) food and 120 × 1.35^(a−1) gold, and research takes 20 + 6a seconds.
+- **How to advance:** first finish all **3 studies** of your current age, then study the next age at the **School**. The cost of age *a* is about 250 × 1.35^(a−1) food and 120 × 1.35^(a−1) gold, and research takes 20 + 6a seconds.
+- **Studies:** each costs about a third of the next age's cost and takes about half its time. A building studies one thing at a time. Most studies are at the School; the priest studies are at the Temple. Tribes that skip ahead (the Easter egg, a newly settled tribe) get the studies of the ages they skipped.
+
+| Age | Studies (where, bonus) |
+|---|---|
+| Stone | Discover fire (+15% food from berries) · Flint tools (+15% wood and gold) · Hunting spears (soldiers +2 attack) |
+| Copper | Copper casting (+15% gold) · Pottery (farms +20%) · Mysticism (Temple: priests reach 25% further) |
+| Bronze | Bronze armour (soldiers +20% health) · Masonry (buildings +20% health) · Music (Temple: convert 20% faster) |
+| Iron | Iron forging (soldiers +15% attack) · Iron plough (farms +20%) · Siege warfare (soldiers 1.5× damage to buildings) |
+| Writing | Alphabet (studies 15% faster) · Mathematics (towers +15% range) · Sacred texts (Temple: priests rest half as long) |
+| Enlightenment | Medicine (healing ×2) · Art (Temple: converted units heal fully and fight 10% better) · Philosophy (Temple: convert 25% faster) |
+| Industrial | Gunpowder (soldiers and towers +20% attack) · Factories (units train 25% faster) · Railways (land units +15% speed) |
+| Steam | Steam engine (ships +25% speed) · Electricity (towers +25% attack) · Telegraph (towers see 25% further) |
+| Flight | Aerodynamics (aircraft +20% speed) · Radio (bombers hunt 30% further) · Parachutes (airlifted villagers land in 0.6 s instead of 2.5 s) |
+| Space | Rocketry (jets +20% speed and range) · Computers (studies 20% faster) · Orbital mechanics (beam recharges 20% faster) |
+| Interstellar | Fusion power (+25% gathering) · Energy shields (buildings +25% health) · Warp theory (Teleport recharges twice as fast) |
+
 - **What changes:**
   - Each age gives every building its own look.
   - Boats and aircraft also have a unique design in every age, from reed boats and prop airliners up to spaceplanes and hex gunships.
@@ -138,7 +173,7 @@ The eleven ages are: Stone, Copper, Bronze, Iron, Writing, Enlightenment, Indust
     - fighter jets, each carrying one strong bomb per sortie;
     - all planes fly 40% faster.
   - **Interstellar (10):**
-    - the satellite: a light beam that destroys any target, recharging every 90 s, and shows the whole map;
+    - the satellite: a light beam that destroys any target, recharging every 90 s, and shows the whole map. Exceptions: an unshielded Town Center or a temple loses half its health, and a shielded Town Center reflects the beam;
     - teleporter pads and a Teleport button with a 60 s recharge. Teleport sends the selected units only onto one of your own finished pads: tap the pad you want. The button is greyed out until you have a pad, and tapping open ground keeps it waiting for a pad.
 
 ### Air rules
@@ -152,7 +187,7 @@ The eleven ages are: Stone, Copper, Bronze, Iron, Writing, Enlightenment, Indust
 - **Fishing boats:**
   - They pick shoals on their own. At most 2 boats share one shoal, so later boats look for spots further away.
   - They unload at the best nearby dock, weighing distance against crowding.
-- **Population cap:** 360 with one rival, 240 with two, 180 with three.
+- **Population:** limited by your houses (see Housing), up to a maximum of 360 with one rival, 240 with two, 180 with three.
 
 ### Town Center alarm
 When a Town Center is attacked, villagers are called home automatically to repair it, closest first. The call grows as its health falls:
@@ -181,7 +216,8 @@ At least one villager is always called. Repairs cost wood as usual. Once the Tow
 
 - A priest chants at an enemy unit. When the chanting adds up to 4 seconds, the unit joins the priest's tribe.
 - Several priests chanting at the same target add to one shared total, so conversion is faster.
-- After a conversion, the priest rests for 9 seconds.
+- After a conversion, the priest rests for 9 seconds (4.5 with Sacred texts).
+- Temple studies make priests reach further and convert faster (see Ages).
 - Temple magic doubles conversion speed (see Secrets).
 
 ## 10. Computer tribes
@@ -302,6 +338,7 @@ Tap your own **Town Center 5 times quickly** (each tap within 0.9 s of the last)
 - **Awakening:** build a finished **temple** within 110 px of a relic your tribe has found. Temple magic then awakens **for every temple and priest of that tribe**:
   - priests convert **twice as fast**;
   - priests gain **defensive lightning**. When an enemy unit, ship, tower or aircraft damages a priest, lightning instantly kills the attacker, at any range up to 260 px.
+    - Lightning never strikes aircraft.
     - Each priest's lightning reloads every **30 seconds**. A selected priest's panel shows "lightning ready" or the seconds left.
     - It **cannot be used offensively**: it only answers an attack.
 - **Losing it:** the magic lasts as long as that temple stands. If the temple is destroyed, the magic fades until another temple is built beside a found relic.
@@ -319,6 +356,7 @@ Tap your own **Town Center 5 times quickly** (each tap within 0.9 s of the last)
 | `js/air.js` | aircraft, satellite, teleporters |
 | `js/fog.js` | fog of war |
 | `js/relic.js` | relics and temple magic |
+| `js/tech.js` | studies, housing, hospital, Town Center shield |
 | `js/audio.js` | music and sound effects |
 | `js/net.js` | multiplayer (relay and WebRTC) |
 | `js/config.js` | relay address |
