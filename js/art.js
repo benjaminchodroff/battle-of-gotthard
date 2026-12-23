@@ -6,6 +6,7 @@ const lerp=(a,b,t)=>a+(b-a)*t;
 function hsl(h,s,l){return`hsl(${h},${s}%,${l}%)`}
 function tileColor(i,j,nz,nz2){
   const k=tile[j*N+i],n=nz(i/5,j/5),m=nz2(i/2.3,j/2.3);
+  if(LAND()!=='europe'){let dirt=0;if(k===0){const x=i*TS+5,y=j*TS+5,dd=Math.min(...G.tribes.map(t=>D(x,y,G.bases[t][0],G.bases[t][1])));dirt=Math.max(0,Math.min(1,1.25-dd/95+(n-.5)*.7))}const lc=landTileColor(i,j,n,m,dirt,k);if(lc)return lc}
   if(k===3){const d=riverD(i,j);return hsl(205+n*8,50,lerp(36,29,Math.min(1,(1.9-d)/1.4))+m*3)}
   if(k===2)return hsl(188,40,48+n*5);
   if(k===1)return hsl(44,42,60+n*5+m*3);
@@ -36,6 +37,7 @@ function buildTerrain(){
     const k=tile[j*N+i];
     for(let q=0;q<(k===0?5:k===3?1:2);q++){
       const [sx,sy]=T(i*TS+R()*TS,j*TS+R()*TS),r=R();
+      if(landDetail(c,sx,sy,r,R,i,j,k))continue;
       if(k===0){
         if(r<.75){c.strokeStyle=r<.4?'rgba(25,60,15,.45)':'rgba(190,220,120,.35)';c.lineWidth=.8;c.beginPath();c.moveTo(sx-1.5,sy);c.lineTo(sx-.5,sy-3);c.moveTo(sx,sy);c.lineTo(sx+.4,sy-3.6);c.moveTo(sx+1.5,sy);c.lineTo(sx+1,sy-2.6);c.stroke()}
         else if(r<.8){c.fillStyle=R()<.5?'#f4f0d8':'#f2d14b';c.beginPath();c.arc(sx,sy,.9,0,7);c.fill()}
@@ -101,6 +103,7 @@ function drawRes(e){
   if(e.k==='shoal')return drawShoal(e);
   const [sx,sy]=iso(e.x,e.y);
   if(e.k==='tree'){
+    if(landTree(e,sx,sy))return;
     const s=.8+(e.v||.5)*.45;
     ell(sx+5*s,sy+1,9*s,3.6*s,'rgba(0,0,0,.24)');
     if((e.v||0)<.38){
@@ -178,7 +181,9 @@ function draw(dt){
   }
   if(typeof drawRelics==='function')drawRelics(vx0,vx1,vy0,vy1);
   vis.sort((a,b)=>(a.x+a.y)-(b.x+b.y));
-  for(const e of vis){if(e.k==='farm')continue;if(isR(e))drawRes(e);else if(isB(e))drawB(e);else if(isShip(e))drawShip(e);else if(!isAir(e))drawU(e)}
+  // ruins are sorted in with everything else so units can walk behind them
+  const dv=decoVisible(vx0,vx1,vy0,vy1),dl=dv.length?vis.concat(dv).sort((a,b)=>(a.x+a.y)-(b.x+b.y)):vis;
+  for(const e of dl){if(e.deco){drawDeco(e);continue}if(e.k==='farm')continue;if(isR(e))drawRes(e);else if(isB(e))drawB(e);else if(isShip(e))drawShip(e);else if(!isAir(e))drawU(e)}
   for(const e of vis)if(!isR(e)&&!isAir(e))hpBar(e);
   for(const e of vis)if(isAir(e))drawAir(e);
   drawFog(ctx);
@@ -274,7 +279,7 @@ function loop(now){
   // behind menus the map only needs ~8 frames a second: saves battery and keeps the music smooth
   if(G&&$('app').classList.contains('menu')&&!running){menuDrawT+=dt;if(menuDrawT<.12){requestAnimationFrame(loop);return}menuDrawT=0}
   if(G){
-    fogT+=dt;if(fogT>.35||fogFor!==G){fogT=0;try{visTick()}catch(e){logErr(e)}}
+    fogT+=dt;if((fogT>.35&&(!running||NET.role==='client'||G.over))||fogFor!==G){fogT=0;try{visTick()}catch(e){logErr(e)}}   // the simulation updates it while a game runs
     if(running&&!G.over){try{if(NET.role==='client')clientStep(dt);else update(dt)}catch(e){logErr(e)}uiT+=dt;if(uiT>.25){uiT=0;try{ui();drawMini()}catch(e){logErr(e)}}}
     try{netTick(dt)}catch(e){console.error(e)}
     try{draw(running&&!G.over?dt:0)}catch(e){logErr(e)}
@@ -336,13 +341,13 @@ function intro(){
 }
 function soloSetup(){
   overlay(`<h1 style="font-size:30px">Single player</h1>
-  ${seg('diff',['easy','normal','hard'],'Difficulty')}${seg('size',['small','medium','large'],'Map size')}${seg('foes',[1,2,3],'Rival tribes')}
+  ${seg('land',Object.keys(LANDS),'Land',v=>LANDS[v])}${seg('diff',['easy','normal','hard'],'Difficulty')}${seg('size',['small','medium','large'],'Map size')}${seg('foes',[1,2,3],'Rival tribes')}
   <details style="margin:10px 0"><summary class="lbl" style="cursor:pointer">How to play</summary><ul>
   <li><b>Drag</b> to look around, <b>pinch</b> to zoom, or tap the minimap.</li>
   <li><b>Tap</b> a unit to select it. <b>Hold, then drag</b> to box-select a group.</li>
   <li>Build <b>farms</b> for endless food and <b>storehouses</b> near far-off resources. <b>Fences</b> block everyone, including your own people.</li>
   <li>Build a <b>school</b> to rise through 11 ages. Each age makes everything 12% stronger.</li>
-  <li>Medium and large maps have a <b>sea</b>: a <b>dock</b> builds fishing boats, trade cogs and fire galleys.</li>
+  <li>Most maps have a <b>sea</b> or lake: a <b>dock</b> builds fishing boats, trade cogs and fire galleys.</li>
   <li>Every tribe starts at <b>peace</b>. Use <b>Tribes</b> to declare war, demand tribute or send gifts.</li></ul></details>
   <div style="display:grid;gap:8px;margin-top:8px"><button class="big" id="go">Start battle</button><button class="big alt" id="bk">Back</button></div>`,true);
   const refresh=()=>{document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-checked',String(OPT[b.dataset.k])===b.dataset.v));};
@@ -405,7 +410,7 @@ $('pause').onclick=pauseMenu;
 // put a saved game back in place (single player or a hosted online game)
 function restoreG(d){
   if(!(d&&d.G&&!d.G.over&&d.G.seed&&d.G.tribes))return false;
-  G=d.G;setTimeout(()=>{try{buildTreeGrid()}catch(e){}},0);G.age=G.age||{};G.rel=G.rel||{};G.sat=G.sat||{};G.tpt=G.tpt||{};G.pend=G.pend||[];G.magic=G.magic||{};if(!G.tech){G.legacy=1;G.tech={};for(const t of G.tribes)grantUpTo(t,G.age[t]||0)}G.relicHint=G.relicHint||{};if(!G.relics){try{placeRelics()}catch(e){G.relics=[]}}G.pid=G.pid||1;setSize(G.N);POP=[0,360,240,180][G.foes];sel=d.sel||[];if(d.cam)cam=d.cam;buildTiles();gridDirty=true;rebuildGrid();bucketize();M=new Map(G.ents.map(e=>[e.id,e]));return true;
+  G=d.G;setTimeout(()=>{try{buildTreeGrid()}catch(e){}},0);G.age=G.age||{};G.rel=G.rel||{};G.sat=G.sat||{};G.tpt=G.tpt||{};G.pend=G.pend||[];G.magic=G.magic||{};if(!G.tech){G.legacy=1;G.tech={};for(const t of G.tribes)grantUpTo(t,G.age[t]||0)}G.relicHint=G.relicHint||{};if(!G.relics){try{placeRelics()}catch(e){G.relics=[]}}G.pid=G.pid||1;G.land=G.land||'europe';setSize(G.N);applyColors();POP=[0,360,240,180][G.foes];sel=d.sel||[];if(d.cam)cam=d.cam;buildTiles();gridDirty=true;rebuildGrid();bucketize();M=new Map(G.ents.map(e=>[e.id,e]));return true;
 }
 function start(d){
   fit();
