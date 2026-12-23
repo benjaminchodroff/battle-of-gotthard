@@ -287,8 +287,8 @@ function loop(now){
   requestAnimationFrame(loop);
 }
 
-function overlay(html,music){$('card').innerHTML=html;$('ov').hidden=false;$('app').classList.add('menu');AU.want=!!music;if(music)musicStart();else musicStop()}
-function hideOv(){$('ov').hidden=true;$('app').classList.remove('menu');AU.want=false;musicStop()}
+function overlay(html,music){$('card').innerHTML=html;$('ov').hidden=false;$('app').classList.add('menu');AU.want=!!music;if(music)musicStart();else musicStop();try{landMusicStop()}catch(e){}}
+function hideOv(){$('ov').hidden=true;$('app').classList.remove('menu');AU.want=false;musicStop();try{landMusicStart()}catch(e){}}
 const cap=s=>s[0].toUpperCase()+s.slice(1);
 function seg(key,vals,label,fmt){return `<p class="lbl">${label}</p><div class="seg" role="radiogroup" aria-label="${label}">${vals.map(v=>`<button role="radio" data-k="${key}" data-v="${v}" aria-checked="${String(OPT[key])===String(v)}">${fmt?fmt(v):cap(String(v))}</button>`).join('')}</div>`}
 function installHint(){
@@ -331,13 +331,14 @@ function intro(){
   <div style="display:grid;gap:10px;margin-top:18px">
   ${g?`<button class="big" id="resume">Resume battle<small style="display:block;font-size:12px;font-weight:600;opacity:.75">${AGES[G.age&&G.age[ME]||0]} Age · ${cap(G.diff||'easy')} · ${Math.floor(G.t/60)} min · saved</small></button>`:''}
   ${(()=>{const m=typeof mpSaved==='function'&&relayBase()&&mpSaved();return m?`<button class="big alt" id="rmp">Resume online game<small style="display:block;font-size:12px;font-weight:600;opacity:.75">${esc(m.gname||m.room)} · ${Math.floor(m.G.t/60)} min · saved</small></button>`:''})()}
-  <button class="big${g?' alt':''}" id="solo">${g?'New single player game':'Single player'}</button>${mpSupported()?'<button class="big alt" id="mp">Multiplayer</button>':''}<button class="big alt" id="howto">How to play</button></div>`,true);
+  <button class="big${g?' alt':''}" id="solo">${g?'New single player game':'Single player'}</button>${mpSupported()?'<button class="big alt" id="mp">Multiplayer</button>':''}${savesList().length?`<button class="big alt" id="saved">Saved games (${savesList().length})</button>`:''}<button class="big alt" id="howto">How to play</button></div>`,true);
   wireInstall();
   $('resume')&&($('resume').onclick=()=>{startAudio();hideOv();running=true;ui(true);drawMini()});
   $('solo').onclick=()=>{startAudio();soloSetup()};
   $('rmp')&&($('rmp').onclick=()=>{startAudio();resumeOnline()});
   $('mp')&&($('mp').onclick=()=>{startAudio();mpMenu()});
   $('howto').onclick=()=>{startAudio();showHelp(()=>intro())};
+  $('saved')&&($('saved').onclick=()=>{startAudio();savedGamesScreen()});
 }
 function soloSetup(){
   overlay(`<h1 style="font-size:30px">Single player</h1>
@@ -395,12 +396,13 @@ function pauseMenu(){
   const tg=(id,on,label)=>`<button class="big alt tog" id="${id}" aria-pressed="${on}">${label}: ${on?'On':'Off'}</button>`;
   overlay(`<h1 style="font-size:30px">Settings</h1><p>Game paused · ${cap(OPT.size)} map · ${Math.floor(G.t/60)}:${String(Math.floor(G.t%60)).padStart(2,'0')}</p>
   ${seg('gdiff',['easy','normal','hard'],'Difficulty')}
-  <div style="display:grid;gap:8px;margin:16px 0">${tg('snd',OPT.sound!==false,'Sound effects')}${tg('mus',OPT.music!==false,'Menu music')}<button class="big alt" id="howto">How to play</button></div>
+  <div style="display:grid;gap:8px;margin:16px 0">${tg('snd',OPT.sound!==false,'Sound effects')}${tg('mus',OPT.music!==false,'Menu music')}${tg('gmus',OPT.gmusic!==false,'Game music')}<button class="big alt" id="howto">How to play</button></div>
   ${ERRS.length?`<details><summary class="dd">Error report (${ERRS.length})</summary><pre class="dd" style="white-space:pre-wrap;font-size:11px">${ERRS.map(esc).join('\n')}</pre></details>`:''}
   <div style="display:flex;gap:8px;justify-content:center"><button class="big" id="res">Resume</button><button class="big alt" id="quit">Save &amp; exit</button></div>`,true);
   document.querySelectorAll('.seg button[data-k="gdiff"]').forEach(b=>{b.setAttribute('aria-checked',String(b.dataset.v===(G.diff||'easy')));b.onclick=()=>{G.diff=b.dataset.v;OPT.diff=b.dataset.v;try{localStorage.setItem('bog-opt',JSON.stringify(OPT))}catch(e){}pauseMenu()}});
   $('snd').onclick=()=>{setSound(OPT.sound===false);pauseMenu()};
   $('mus').onclick=()=>{setMusic(OPT.music===false);pauseMenu()};
+  $('gmus').onclick=()=>{OPT.gmusic=OPT.gmusic===false;saveOpt();pauseMenu()};
   $('howto').onclick=()=>showHelp(()=>pauseMenu());
   $('res').onclick=()=>{hideOv();running=true};
   $('quit').onclick=()=>{saveGame();intro();msg('Battle saved. Tap Resume battle to carry on.')};
@@ -423,14 +425,16 @@ window.claude?.hot?.snapshot?.(()=>({G,sel,cam}));
 const SAVE_KEY='bog-save-v1';
 function saveGame(){
   if(!G||G.over||NET.role||!G.t||G.t<5)return;
+  if(!G.saveId)G.saveId=Date.now().toString(36)+Math.random().toString(36).slice(2,5);
   try{fogSave();localStorage.setItem(SAVE_KEY,JSON.stringify({G,sel,cam,v:1,at:Date.now()}))}catch(e){logErr&&logErr(e)}
+  try{saveToList()}catch(e){}
 }
 function clearSave(){try{localStorage.removeItem(SAVE_KEY)}catch(e){}}
 function loadSave(){try{const d=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');return d&&d.G&&!d.G.over?d:null}catch(e){return null}}
 setInterval(()=>{if(running)saveGame()},15000);
 // leaving the app: save, pause a solo game behind the Settings screen, and silence all sound until it's back in focus
 function appAway(){
-  saveGame();try{mpSave()}catch(e){}
+  saveGame();try{saveToList(true)}catch(e){}try{mpSave()}catch(e){}
   if(G&&running&&!G.over&&!NET.role){try{pauseMenu()}catch(e){running=false}}
   try{if(AU.ctx&&AU.ctx.state==='running')AU.ctx.suspend()}catch(e){}
 }
