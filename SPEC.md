@@ -118,7 +118,7 @@ When a woman and a man from different tribes meet (within 14 px), they kiss and 
 | School | 300 | 160 wood | Studies and the next age |
 | Hospital | 320 | 150 wood, 50 gold | Bronze Age; units heal (see Healing) |
 | House | see Housing | see Housing | Room for your population |
-| Monument | 500 | 300 wood, 150 gold | Copper Age, after Burial rites; built only by priests, up to 3 (see Monuments) |
+| Monument | 500 | 300 wood, 150 gold in the Copper Age, 25% more for each later age | Copper Age, after Burial rites; built only by priests, up to 3 (see Monuments) |
 | Airport | 500 | 250 wood, 100 gold | Flight Age; aircraft and the satellite |
 | Teleporter | 300 | 150 wood, 150 gold | Interstellar; units step between pads |
 
