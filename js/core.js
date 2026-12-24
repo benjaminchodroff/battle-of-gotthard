@@ -118,6 +118,9 @@ function buildTiles(){
 const tileOf=v=>Math.floor(v/TS);
 function free(i,j,nv,o){if(i<0||j<0||i>=N||j>=N)return false;const id=j*N+i;if(nv)return tile[id]>=2;if(blk[id])return false;return !(FG&&FG[id])}
 function freeAt(x,y,nv,o){return free(tileOf(x),tileOf(y),nv,o)}
+// a building or closed gate placed where someone stands: step them out to the nearest open ground
+function ejectUnits(){for(const u of G.ents){if(!isU(u)||u.away||u.ride||ST[u.k].ship||(typeof isAir==='function'&&isAir(u))||freeAt(u.x,u.y))continue;
+  const i=tileOf(u.x),j=tileOf(u.y),f=nearFree(i,j,i,j,false,u.o);if(f){u.x=f[0]*TS+5;u.y=f[1]*TS+5;u.path=null;u.pg=null}}}
 function rebuildGrid(){
   blk=base.slice();FG=new Uint8Array(N*N);
   for(const e of G.ents)if(isB(e)&&!ST[e.k].walk&&e.hp>0){if(e.k==='fence'){if(!e.open)FG[e.ty*N+e.tx]=TIX[e.o];continue}const n=ST[e.k].n;for(let j=0;j<n;j++)for(let i=0;i<n;i++)blk[(e.ty+j)*N+e.tx+i]=1}
@@ -407,7 +410,7 @@ function spiralB(k,o,x,y,maxR=14){
 /* ================= simulation ================= */
 function update(dt){
   G.t+=dt;
-  if(gridDirty)rebuildGrid();
+  if(gridDirty){rebuildGrid();ejectUnits()}
   growLand(dt);
   if(typeof relicTick==='function')relicTick(dt);
   if(typeof techTick==='function')techTick(dt);
@@ -428,10 +431,14 @@ function update(dt){
   for(const a of us){
     if(ST[a.k].air||a.ride)continue;
     if(ST[a.k].ship){if(tile[tileOf(a.y)*N+tileOf(a.x)]<2&&a.px!=null){a.x=a.px;a.y=a.py}a.px=a.x;a.py=a.y;continue}
-    for(const b of bs){if(b.open)continue;const h=half(b)+ST[a.k].r,dx=a.x-b.x,dy=a.y-b.y;
+    // keep units off building footprints. Only the footprint itself counts (it used to add the unit's 4 px radius,
+    // which made one-tile gaps between buildings, and corners where buildings touch, impassable though paths used them)
+    for(const b of bs){if(b.open)continue;const h=half(b)+.3,dx=a.x-b.x,dy=a.y-b.y;
       if(Math.abs(dx)<h&&Math.abs(dy)<h){if(h-Math.abs(dx)<h-Math.abs(dy))a.x=b.x+Math.sign(dx||1)*h;else a.y=b.y+Math.sign(dy||1)*h}}
     a.x=Math.max(3,Math.min(MW-3,a.x));a.y=Math.max(3,Math.min(MW-3,a.y));
     if(base[tileOf(a.y)*N+tileOf(a.x)]&&a.px!=null){a.x=a.px;a.y=a.py}
+    // still on blocked ground half a second later (say a dock built on top of them, or squeezed against the shore): step out
+    if(!a.away&&!freeAt(a.x,a.y)){if((a._blk=(a._blk||0)+1)>10){const i=tileOf(a.x),j=tileOf(a.y),f=nearFree(i,j,i,j,false,a.o);if(f){a.x=f[0]*TS+5;a.y=f[1]*TS+5;a.path=null;a.pg=null}a._blk=0}}else a._blk=0;
     a.px=a.x;a.py=a.y;
   }
   fallTick();

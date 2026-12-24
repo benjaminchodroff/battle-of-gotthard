@@ -15,6 +15,7 @@ function astar(x0,y0,x1,y1,nv,o){
   const st=nearFree(si,sj,si,sj,nv,o),gl=nearFree(tileOf(x1),tileOf(y1),si,sj,nv,o);
   if(!st||!gl)return null;[si,sj]=st;const gi=gl[0],gj=gl[1],goal=gj*N+gi,start=sj*N+si;
   gS.fill(1e9);came.fill(-1);shut.fill(0);
+  const hard=(i,j)=>i<0||j<0||i>=N||j>=N||(nv?tile[j*N+i]<2:!!(base[j*N+i]||(FG&&FG[j*N+i])));
   const h=i=>{const dx=Math.abs(i%N-gi),dy=Math.abs((i/N|0)-gj);return dx+dy-.59*Math.min(dx,dy)};
   const heap=[[h(start),start]];gS[start]=0;
   const push=n=>{heap.push(n);let i=heap.length-1;while(i>0){const p=(i-1)>>1;if(heap[p][0]<=heap[i][0])break;[heap[p],heap[i]]=[heap[i],heap[p]];i=p}};
@@ -25,7 +26,7 @@ function astar(x0,y0,x1,y1,nv,o){
     const ci=c%N,cj=c/N|0;
     for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){
       if(!di&&!dj)continue;const ni=ci+di,nj=cj+dj;if(!free(ni,nj,nv,o))continue;
-      if(di&&dj&&(!free(ci+di,cj,nv,o)||!free(ci,cj+dj,nv,o)))continue;
+      if(di&&dj&&(hard(ci+di,cj)||hard(ci,cj+dj)))continue;   // diagonals may slip past the corners of buildings, never past fence corners or water
       const n=nj*N+ni,g=gS[c]+(di&&dj?1.41:1)*(!nv&&TG&&TG[n]?1.8:1);
       if(g<gS[n]){gS[n]=g;came[n]=c;push([g+h(n),n])}
     }
@@ -54,7 +55,10 @@ function step(u,x,y,reach,dt){
   const inWood=!nv&&TG&&TG[tileOf(u.y)*N+tileOf(u.x)];
   const dx=tx-u.x,dy=ty-u.y,dd=Math.hypot(dx,dy)||1,s=Math.min(lim,spdOf(u)*(inWood?.55:1)*dt),nx=u.x+dx/dd*s,ny=u.y+dy/dd*s;
   const o2=u.o;
+  const px=-dy/dd*.8,py=dx/dd*.8;   // a hair to either side: gets through the exact corner between two buildings
   if(!freeAt(u.x,u.y,nv,o2)||freeAt(nx,ny,nv,o2)){u.x=nx;u.y=ny}
+  else if(u.path&&u.path.length&&freeAt(nx+px,ny+py,nv,o2)){u.x=nx+px;u.y=ny+py}
+  else if(u.path&&u.path.length&&freeAt(nx-px,ny-py,nv,o2)){u.x=nx-px;u.y=ny-py}
   else if(freeAt(nx,u.y,nv,o2)&&Math.abs(dx)>.05)u.x+=Math.sign(dx)*s;
   else if(freeAt(u.x,ny,nv,o2)&&Math.abs(dy)>.05)u.y+=Math.sign(dy)*s;
   else{u.path=null;u.pg=null;u.lt=0}
