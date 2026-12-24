@@ -155,7 +155,7 @@ function decodeTheme(){
     .catch(e=>{AU.themeP=null;throw e});
   return AU.themeP;
 }
-setTimeout(()=>{if(OPT.music!==false)decodeTheme().catch(()=>{})},300);   // prepare during the title screen
+setTimeout(()=>{if(OPT.music!==false)decodeTheme().catch(()=>{})},1500);   // prepare during the title screen, once it is showing
 function musicStart(){
   if(!AU.ctx||OPT.music===false||AU.musicOn)return;
   AU.musicOn=true;

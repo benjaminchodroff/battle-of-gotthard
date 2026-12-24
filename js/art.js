@@ -30,7 +30,8 @@ function buildTerrain(){
   c.fillStyle='#352a1b';c.beginPath();c.moveTo(e2[0],e2[1]);c.lineTo(e1[0],e1[1]);c.lineTo(e1[0],e1[1]+18);c.lineTo(e2[0],e2[1]+18);c.fill();
   for(let j=0;j<N;j++)for(let i=0;i<N;i++){
     const p=[T(i*TS,j*TS),T((i+1)*TS,j*TS),T((i+1)*TS,(j+1)*TS),T(i*TS,(j+1)*TS)],col=tileColor(i,j,nz,nz2);
-    c.fillStyle=col;c.strokeStyle=col;c.lineWidth=1;c.beginPath();c.moveTo(p[0][0],p[0][1]);for(let k=1;k<4;k++)c.lineTo(p[k][0],p[k][1]);c.closePath();c.fill();c.stroke();
+    // each tile is filled a little oversize so neighbours overlap with no seams (cheaper than outlining every tile)
+    c.fillStyle=col;c.beginPath();c.moveTo(p[0][0],p[0][1]-.5);c.lineTo(p[1][0]+.8,p[1][1]);c.lineTo(p[2][0],p[2][1]+.5);c.lineTo(p[3][0]-.8,p[3][1]);c.closePath();c.fill();
   }
   // details
   for(let j=0;j<N;j++)for(let i=0;i<N;i++){
@@ -99,9 +100,28 @@ function drawShoal(e){
   ctx.globalAlpha=1;const n=Math.max(1,Math.min(4,Math.ceil(e.amt/60)));
   for(let k=0;k<n;k++){const a=t*1.4+k*2.1,fx2=sx+Math.cos(a)*6,fy=sy+Math.sin(a)*2.5;ctx.save();ctx.translate(fx2,fy);ctx.scale(Math.sin(a)>0?-1:1,1);ell(0,0,2.4,1,'#c9e6f0');poly([[2,0],[4,-1.2],[4,1.2]],'#c9e6f0');ctx.restore()}
 }
+// Trees, berry bushes and gold are drawn once per look and zoom level, then stamped: drawing hundreds of
+// them as shapes every frame was the main cost on iPhones (menus and big maps were sluggish).
+const RSC={sc:0,m:new Map()};
+function resSprite(key,fn){
+  const a=ctx.getTransform().a,sc=Math.min(4,Math.pow(1.25,Math.round(Math.log(Math.max(.05,a))/Math.log(1.25))));
+  if(RSC.sc!==sc||RSC.m.size>400){RSC.sc=sc;RSC.m.clear()}
+  let sp=RSC.m.get(key);
+  if(!sp){const W=60,H=64,OX=26,OY=50,c=document.createElement('canvas');c.width=Math.ceil(W*sc);c.height=Math.ceil(H*sc);
+    const g=c.getContext('2d'),old=ctx;g.setTransform(sc,0,0,sc,OX*sc,OY*sc);ctx=g;try{fn()}finally{ctx=old}sp={c,W,H,OX,OY};RSC.m.set(key,sp)}
+  return sp}
 function drawRes(e){
   if(e.k==='shoal')return drawShoal(e);
   const [sx,sy]=iso(e.x,e.y);
+  let key=null,fake=null;
+  if(e.k==='tree'){const v=Math.round((e.v||.5)*16)/16;key=LAND()+'t'+v;fake={k:'tree',v,id:0,amt:e.amt}}
+  else if(e.k==='bush'){const n=Math.ceil(e.amt/18);key='b'+n;fake={k:'bush',amt:n*18,id:0}}
+  else if(e.k==='gold'){const g=2+Math.round(Math.min(1,e.amt/400)*3);key='g'+g;fake={k:'gold',amt:(g-2)/3*400,id:0}}
+  if(key){const sp=resSprite(key,()=>drawResRaw(fake,0,0,true));ctx.drawImage(sp.c,sx-sp.OX,sy-sp.OY,sp.W,sp.H);
+    if(e.k==='gold'){const tw=(G.t*1.3+e.id*.37)%3;if(tw<.3){ctx.globalAlpha=1-tw/.3;line(sx+2,sy-9,sx+2,sy-3,'#fff',.6);line(sx-1,sy-6,sx+5,sy-6,'#fff',.6);ctx.globalAlpha=1}}
+    return}
+  drawResRaw(e,sx,sy)}
+function drawResRaw(e,sx,sy,still){
   if(e.k==='tree'){
     if(landTree(e,sx,sy))return;
     const s=.8+(e.v||.5)*.45;
@@ -123,7 +143,7 @@ function drawRes(e){
     poly([[sx-6,sy-6],[sx-1,sy-9],[sx+1,sy-3],[sx-4,sy-2]],'#8f8a7f');poly([[sx+1,sy-3],[sx+6,sy-7],[sx+9,sy-1],[sx+5,sy+2]],'#5a564f');
     const g=Math.min(1,e.amt/400);
     for(const [ox,oy,r] of [[-4,-3,1.8],[2,-5,2.1],[4,-1,1.4],[-1,0,1.3],[-6,0,1.1]].slice(0,2+Math.round(g*3))){circ(sx+ox,sy+oy,r,'#f2c641');circ(sx+ox-.5,sy+oy-.5,r*.4,'#fff2a8')}
-    const tw=(G.t*1.3+e.id*.37)%3;if(tw<.3){ctx.globalAlpha=1-tw/.3;line(sx+2,sy-9,sx+2,sy-3,'#fff',.6);line(sx-1,sy-6,sx+5,sy-6,'#fff',.6);ctx.globalAlpha=1}
+    const tw=(G.t*1.3+e.id*.37)%3;if(!still&&tw<.3){ctx.globalAlpha=1-tw/.3;line(sx+2,sy-9,sx+2,sy-3,'#fff',.6);line(sx-1,sy-6,sx+5,sy-6,'#fff',.6);ctx.globalAlpha=1}
   }
 }
 
@@ -417,7 +437,7 @@ function restoreG(d){
 function start(d){
   fit();
   if(restoreG(d))intro(true)
-  else{newGame();M=new Map(G.ents.map(e=>[e.id,e]));intro()}
+  else{const sz=OPT.size;OPT.size='small';try{newGame()}finally{OPT.size=sz}M=new Map(G.ents.map(e=>[e.id,e]));intro()}   // the map behind the title is only scenery: keep it small so the app opens fast
   buildTerrain();ui(true);drawMini();requestAnimationFrame(loop);
 }
 window.claude?.hot?.snapshot?.(()=>({G,sel,cam}));
