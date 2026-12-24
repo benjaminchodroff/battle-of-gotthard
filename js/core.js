@@ -269,6 +269,8 @@ function resolvePend(p,choice,amt){
   }else if(p.kind==='plea'){
     if(choice==='offer'&&amt>0&&G.res[b].g>=amt){G.pend.push({id:G.pid++,kind:'offer',a,b,who:a,amt,until:G.t+12});tell(b,'You offered '+amt+' gold. Waiting for an answer…');return}
     declare(a,b);
+  }else if(p.kind==='fate'){
+    settleFate(a,b,choice==='surrender'||(choice==='timeout'&&p.ai==='surrender')?'surrender':'fight');
   }else if(p.kind==='demand'){
     if(choice==='pay'&&G.res[b].g>=p.amt){transfer(b,a,p.amt);tell(a,'The '+TNAME[b]+' tribe paid your '+p.amt+' gold demand.');tell(b,'You paid '+p.amt+' gold.');if(atWar(a,b))makePeace(a,b);return}
     tell(a,'The '+TNAME[b]+' tribe refused your demand.');relAdd(a,b,-10);
@@ -305,8 +307,46 @@ function sendGift(a,b){
   tell(a,'You sent '+got+' gold to the '+TNAME[b]+' tribe.');tell(b,'The '+TNAME[a]+' tribe sent you a gift of '+got+' gold.');
   const A=G.ai[b];if(A&&!atWar(a,b))A.warAt[a]=(A.warAt[a]??G.t)+60;
 }
+// ---------- the fall of a tribe ----------
+// When a tribe's last Town Center drops to 10% health it stops taking damage and the tribe picks its fate
+// (10 s; no choice = fight to the death). Fight to the death: the conqueror seizes all its gold, and
+// everything else is destroyed. Surrender: government thieves run off with the gold, but the conqueror gets
+// the Town Center (repaired to half), the houses and the women, all in its own colour; the rest is destroyed.
+const FATE_S=10;
+function conqueror(o,tc){const u=tc&&M.get(tc.hitBy),w=u&&u.o;if(w&&w!==o&&w!=='n'&&!G.dead[w])return w;
+  const foes=G.tribes.filter(t=>t!==o&&!G.dead[t]&&atWar(o,t));return foes.sort((x,y)=>strength(y)-strength(x))[0]||null}
+function fallTick(){
+  G.fall=G.fall||{};
+  for(const tc of G.ents){if(tc.k!=='tc'||!tc.done||G.dead[tc.o])continue;const o=tc.o,low=tc.mhp*.1;
+    const f=G.fall[o];if(f){if(f.tc===tc.id)tc.hp=Math.max(tc.hp,low);continue}
+    if(tc.hp>low)continue;
+    if(G.ents.some(e=>e!==tc&&e.k==='tc'&&e.o===o&&e.done&&e.hp>low))continue;   // another Town Center still stands: this one simply falls
+    const by=conqueror(o,tc);if(!by)continue;
+    tc.hp=low;G.fall[o]={tc:tc.id,by};
+    const ai=!human(o),pick=ai?(Math.random()<(strength(by)>strength(o)*2?.65:.45)?'surrender':'fight'):null;
+    G.pend.push({id:G.pid++,kind:'fate',a:o,b:by,who:o,ai:pick,until:G.t+(ai?2:FATE_S)});
+    sfx('horn',null,null,o);tell(by,'The '+TNAME[o]+' Town Center is about to fall. They are choosing their fate…');
+  }
+}
+function settleFate(o,by,choice){
+  if(G.dead[o])return;delete G.fall[o];
+  if(!by||G.dead[by]){defeat(o);return}
+  if(choice==='surrender'){
+    G.res[o].g=0;let n=0;
+    for(const e of G.ents){if(e.o!==o||!alive(e))continue;
+      if(e.k==='tc'||ST[e.k].house&&e.done||e.k==='vil'&&isFem(e)){e.o=by;e.cmd=null;e.path=null;e.q=[];e.carry=null;e.rally=null;if(e.k==='tc')e.hp=Math.max(e.hp,e.mhp*.5);n++}}
+    gridDirty=true;
+    tell(by,'The '+TNAME[o]+' tribe surrendered. Their thieves fled with the gold, but their Town Center, houses and women are now yours ('+n+' in all).');
+    tell(o,'You surrendered to the '+TNAME[by]+' tribe. Your thieves fled with the gold.');
+  }else{
+    const g=Math.floor(G.res[o].g||0);G.res[by].g+=g;G.res[o].g=0;
+    tell(by,'The '+TNAME[o]+' tribe fought to the death. You seized their '+g+' gold.');
+    tell(o,'Your tribe fought to the death. The '+TNAME[by]+' tribe seized your gold.');
+  }
+  defeat(o);
+}
 function defeat(o){
-  if(G.dead[o])return;G.dead[o]=1;
+  if(G.dead[o])return;G.dead[o]=1;if(G.fall)delete G.fall[o];
   for(const e of G.ents)if(e.o===o){e.hp=0}
   for(const t of G.tribes)if(t!==o)tell(t,'The '+TNAME[o]+' tribe has been defeated!');
 }
@@ -394,7 +434,8 @@ function update(dt){
     if(base[tileOf(a.y)*N+tileOf(a.x)]&&a.px!=null){a.x=a.px;a.y=a.py}
     a.px=a.x;a.py=a.y;
   }
-  for(const e of G.ents)if(!alive(e)){if(!isR(e))sfx(isB(e)?'crash':'die',e.x,e.y);if(isU(e))emitFx({x:e.x,y:e.y,l:.6,k:'die',c:TEAM[e.o][0]});if(isB(e)){gridDirty=true;emitFx({x:e.x,y:e.y,l:1.2,k:'boom'});if(e.k==='tc')defeat(e.o)}}
+  fallTick();
+  for(const e of G.ents)if(!alive(e)){if(!isR(e))sfx(isB(e)?'crash':'die',e.x,e.y);if(isU(e))emitFx({x:e.x,y:e.y,l:.6,k:'die',c:TEAM[e.o][0]});if(isB(e)){gridDirty=true;emitFx({x:e.x,y:e.y,l:1.2,k:'boom'});if(e.k==='tc'&&!G.ents.some(x=>x!==e&&x.k==='tc'&&x.o===e.o&&alive(x)))defeat(e.o)}}
   G.ents=G.ents.filter(alive);
   M=new Map(G.ents.map(e=>[e.id,e]));
   sel=sel.filter(id=>{const e=M.get(id);return e&&e.o===ME});
