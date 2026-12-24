@@ -137,7 +137,7 @@ When a woman and a man from different tribes meet (within 14 px), they kiss and 
 | Temple | 250 | 150 wood | Priests (see temple magic in Secrets) |
 | Dock | 250 | 100 wood | Ships; must be on the coast |
 | Watchtower | 350 | 100 wood, 25 gold | Shoots arrows (range 85); becomes anti-air radar from the Flight Age |
-| Fence | 160 | 5 wood per tile | Blocks everyone, including your own units; tap a fence to open it as a gate |
+| Fence | 160 | 5 wood per tile | Blocks everyone, including your own units; select a fence and tap Open gate / Close gate |
 | School | 300 | 160 wood | Studies and the next age |
 | Hospital | 320 | 150 wood, 50 gold | Bronze Age; units heal (see Healing) |
 | House | see Housing | see Housing | Room for your population |
@@ -171,6 +171,8 @@ From the Steam Age, a Town Center can raise a **reflective shield** (200 wood, 3
 - Fences can run all the way to the edge of the map.
 - A fence line snaps to the map grid: a straight row, or one straight run plus a single corner (an L). Every piece touches the next along a side, so there are no diagonal gaps.
 - A fence is all or nothing: if any piece shows red (blocked) or there isn't wood for the whole line, nothing is built.
+- Drawing a fence doesn't build it straight away: the line stays on the map and Build fence (with its wood cost) confirms it. Dragging again redraws it, and Cancel drops it. Other buildings work the same way: drag the outline, then Build here.
+- Tapping a fence selects it like any building, with Open gate / Close gate and Repair. With villagers selected, tapping a damaged fence sends them to repair it.
 - No building can cover a relic.
 
 ### Construction
