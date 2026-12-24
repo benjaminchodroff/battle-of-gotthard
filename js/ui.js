@@ -311,6 +311,7 @@ function renderPrompts(){
     else if(p.kind==='offer'){t=`The <b style="color:${TEAM[p.b][0]}">${m}</b> tribe offers <b>${p.amt} gold</b> to avoid war.`;b=B('accept','Accept')+B('no','Declare war')}
     else if(p.kind==='plea'){t=`The <b style="color:${TEAM[p.a][0]}">${n}</b> tribe is about to declare war. Offer them tribute?`;b=[TRIB].map(a=>B('offer',a+' gold',a,g<a)).join('')+B('no','No')}
     else if(p.kind==='demand'){t=`The <b style="color:${TEAM[p.a][0]}">${n}</b> tribe demands <b>${p.amt} gold</b>.`;b=B('pay','Pay',0,g<p.amt)+B('no','Refuse')}
+    else if(p.kind==='fate'){t=`Your Town Center is falling to the <b style="color:${TEAM[p.b][0]}">${m}</b> tribe. Choose your fate: <b>fight to the death</b> (they seize your ${g} gold, everything else is destroyed) or <b>surrender</b> (your thieves flee with the gold; they take your Town Center, houses and women).`;b=B('fight','Fight to the death')+B('surrender','Surrender')}
     return `<div class="pr"><p>${t} <span class="left">${left}s</span></p><div class="prb">${b}</div></div>`}).join('');
 }
 document.addEventListener('click',ev=>{const b=ev.target.closest('#prompt button');if(!b||!b.dataset.pid)return;issue({a:'answer',id:+b.dataset.pid,choice:b.dataset.ch,amt:+b.dataset.amt});lastPr=null;b.closest('.pr').remove();if(!$('prompt').children.length)$('prompt').hidden=true;
