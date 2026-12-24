@@ -30,7 +30,7 @@ Battle of Gotthard is a real-time strategy game for phones, with an isometric vi
    - report an error.
 
    In multiplayer, the gear sends everyone back to the waiting room chat.
-5. **End.** The game ends in victory or defeat. A player can also choose **Play on**: a defeated rival returns with a new tribe, but it always starts at least one age behind the player.
+5. **End.** A tribe is defeated when its last Town Center falls (see Conquering a tribe). The game ends in victory or defeat. A player can also choose **Play on**: a defeated rival returns with a new tribe, but it always starts at least one age behind the player.
 
 ### Help
 **How to play** on the home screen and in the gear menu opens a short guide with a section for each topic. Nothing pops up during play.
@@ -449,3 +449,12 @@ Tap your own **Town Center 5 times quickly** (each tap within 0.9 s of the last)
 - **Offline:** a service worker caches the game shell (network first). CI stamps a build id on every deploy.
 - **Local storage keys:** `bog-save-v1`, `bog-opt`, `bog-name`, `bog-device`, `bog-relay` and `bog-mygames`.
 - **Name list:** `js/names.js`, with a copy inside `relay/src/index.js`. Keep the two lists in step.
+
+## Conquering a tribe
+
+- When a tribe's last standing Town Center drops to 10% health, it stops taking damage and the tribe chooses its fate. A Town Center that isn't the tribe's last is simply destroyed.
+- The conqueror is the tribe whose unit dealt the last blow; failing that, the strongest tribe at war with the loser.
+- A human player gets a prompt with 10 seconds to answer, in single player and multiplayer alike (the choice is the tribe's last action). No answer means fight to the death. A computer tribe decides after 2 seconds: it surrenders 45% of the time, or 65% if the conqueror is more than twice as strong.
+- **Fight to the death:** the conqueror seizes all the loser's gold. Everything the loser has is destroyed.
+- **Surrender:** government thieves run off with the gold, so nobody gets it. The conqueror gets the Town Center (repaired to at least half health), every finished house and every woman villager, all turned to its own colour. Everything else is destroyed.
+- A captured Town Center works as a second base: it trains villagers, takes drop-offs and houses 10 more. A tribe is only defeated when its last Town Center falls.
