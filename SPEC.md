@@ -458,3 +458,9 @@ Tap your own **Town Center 5 times quickly** (each tap within 0.9 s of the last)
 - **Fight to the death:** the conqueror seizes all the loser's gold. Everything the loser has is destroyed.
 - **Surrender:** government thieves run off with the gold, so nobody gets it. The conqueror gets the Town Center (repaired to at least half health), every finished house and every woman villager, all turned to its own colour. Everything else is destroyed.
 - A captured Town Center works as a second base: it trains villagers, takes drop-offs and houses 10 more. A tribe is only defeated when its last Town Center falls.
+
+## Movement around buildings
+
+- Units are kept off a building's footprint, and nothing more, so a one-tile gap between buildings or an open gate is a real passage.
+- Units may slip diagonally past the corners where two buildings touch. They never slip past fence corners or water.
+- A unit caught on blocked ground is stepped out to the nearest open tile: say a building or dock goes up on top of it, or a gate closes on it.
