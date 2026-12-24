@@ -13,7 +13,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- fonts load in the background: a slow connection must never hold up the game opening -->
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 :root{color-scheme:dark;--bg:#10231a;--panel:#183424;--line:#2a5038;--ink:#f1ead8;--dim:#b8c4b0;--gold:#e8b53a}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
@@ -156,12 +158,16 @@ html,body,button,input,textarea{touch-action:manipulation}
 <script src="js/help.js"></script>
 <script src="js/saves.js"></script>
 <script src="js/art.js"></script>
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+
 <script>
 document.addEventListener('gesturestart',e=>e.preventDefault());document.addEventListener('dblclick',e=>e.preventDefault(),{passive:false});
 let _lt=0;document.addEventListener('touchend',e=>{const n=Date.now();if(n-_lt<320&&!e.target.closest('button,input,textarea,select,a,#cv,#mm'))e.preventDefault();_lt=n},{passive:false});
-if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+// QR code helpers for pairing load quietly after the game is up
+setTimeout(()=>{for(const u of ['https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js','https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js']){const s=document.createElement('script');s.src=u;s.async=true;document.head.appendChild(s)}},1500);
+if('serviceWorker' in navigator){const had=!!navigator.serviceWorker.controller;
+  setTimeout(()=>navigator.serviceWorker.register('sw.js').catch(()=>{}),800);
+  // a new version finished installing: if we're on the title screen, switch to it now; otherwise it's used next time
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{try{if(had&&!running&&!(window.NET&&NET.role)&&!document.getElementById('ov').hidden&&!window.__reloaded){window.__reloaded=1;location.reload()}}catch(e){}});}
 </script>
 </body>
 </html>

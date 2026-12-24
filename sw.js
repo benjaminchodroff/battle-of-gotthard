@@ -8,7 +8,7 @@ const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com', 'cdnjs.cloudfla
 const LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js', 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, {cache: 'reload'}))))
     .then(() => caches.open('gotthard-fonts').then(c => Promise.all(LIBS.map(u => c.add(new Request(u, {mode: 'cors'})).catch(() => {})))))
     .then(() => self.skipWaiting()));
 });
@@ -33,9 +33,19 @@ self.addEventListener('fetch', e => {
     return;
   }
   if (url.origin !== location.origin) return;
-  // Game files: network first when online (fresh updates), cached copy when offline.
-  e.respondWith(fetch(req).then(r => {
-    if (r.ok) caches.open(CACHE).then(c => c.put(req, r.clone()));
-    return r;
-  }).catch(async () => (await caches.match(req, {ignoreSearch: true})) || (req.mode === 'navigate' ? caches.match('index.html') : Response.error())));
+  // Game files: straight from this version's copy, so the game opens instantly even on a slow or patchy
+  // connection (waiting on the network here is what made the app hang on launch). Each deploy brings a new
+  // service worker that downloads the whole new version in one go; the page switches to it on the title screen.
+  e.respondWith((async () => {
+    const c = await caches.open(CACHE);
+    const hit = await c.match(req, {ignoreSearch: true}) || (req.mode === 'navigate' ? await c.match('index.html') : null);
+    if (hit) return hit;
+    // not part of the game files (or not cached yet): network, but give up after 8 s rather than hang
+    try {
+      const r = await Promise.race([fetch(req), new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 8000))]);
+      return r;
+    } catch (err) {
+      return (await caches.match(req, {ignoreSearch: true})) || Response.error();
+    }
+  })());
 });
