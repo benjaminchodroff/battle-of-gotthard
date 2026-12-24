@@ -79,7 +79,6 @@ function tap(sx,sy){
     const vs=su.filter(v=>v.k==='vil');
     if(vs.length&&isB(hit)&&!hit.done){vs.forEach(v=>O(v,{t:'build',id:hit.id}));ordList(L);ping(hit.x,hit.y,'#fff');return}
     if(vs.length&&isB(hit)&&hit.done&&hit.hp<hit.mhp&&!(hit.k==='farm'&&farmFree(hit))){vs.forEach(v=>O(v,{t:'repair',id:hit.id}));ordList(L);ping(hit.x,hit.y,'#e8b53a');msg('Repairing the '+ST[hit.k].name.toLowerCase()+' (uses a little wood)');return}
-    if(hit.k==='fence'&&hit.done){issue({a:'gate',id:hit.id});msg(hit.open?'Gate closed':'Gate open: anyone can pass until you tap it again');ping(hit.x,hit.y,'#fff');return}
     if(vs.length&&hit.k==='farm'&&hit.done){const v=vs.find(v=>farmFree(hit,v));if(v){O(v,{t:'gather',id:hit.id,r:'f'});ordList(L);ping(hit.x,hit.y,'#fff')}else msg('That farm already has a farmer');return}
     const boats=su.filter(e=>e.k==='fish'&&e.carry),cogs=su.filter(e=>e.k==='cog');
     if(hit.k==='dock'&&hit.done&&(boats.length||cogs.length)){boats.forEach(v=>O(v,{t:'gather',id:null,r:'f'}));cogs.forEach(u=>O(u,tradeCmd(hit)));ordList(L);ping(hit.x,hit.y,'#e8b53a');if(cogs.length)msg('Trade cogs will sail to the far river mouth and back');return}
@@ -185,7 +184,7 @@ function endPtr(ev){
     }else if(gest.k==='place'&&ghost){
       if(placing==='fence'){const t=ghost.ok?ghost.tiles.map(t=>[t[0],t[1]]):[];
         if(!ghost.ok&&ghost.tiles.length){msg(G.res[ME].w<ghost.tiles.length*5?'Not enough wood for the whole fence ('+ghost.tiles.length*5+' wood)':'Part of that fence is blocked (red), so nothing was built. Draw it again.');ghost=null;return}
-        if(t.length){const vs=selU().filter(e=>e.k==='vil').map(e=>e.id);issue({a:'fence',tiles:t,vils:vs});placing=null;ghost=null;busy(vs)}else msg("Can't build a fence there")}
+        if(t.length){ghost.drawn=true;ui(true)}else msg("Can't build a fence there")}   // shown in green: Build fence to confirm, or drag again to redraw
       else if(ghost.ok){const n=ST[placing].n,vs=selU().filter(e=>e.k===(placing==='monument'?'pri':'vil')).map(e=>e.id);issue({a:'place',k:placing,tx:ghost.tx,ty:ghost.ty,vils:vs});ping((ghost.tx+n/2)*TS,(ghost.ty+n/2)*TS,'#fff');placing=null;ghost=null;busy(vs)}
       else msg(canPay(ME,bcost(placing,ME))?"Can't build there, try open ground":'Not enough resources');
       ui(true);
@@ -232,11 +231,12 @@ function ui(force){
   const btn=(a,label,sub,cls,ic)=>`<button data-a="${a}" class="${cls||''}" aria-label="${label}">${ic||''}<span>${label}</span>${sub?`<small>${sub}</small>`:''}</button>`;
   const bb=k=>btn('build:'+k,SHORT[k]||ST[k].name,costHtml(bcost(k,ME)),'main'+(canPay(ME,bcost(k,ME))?'':' no'),iconImg(k));
   if(placing){
-    txt=placing==='fence'?'Drag along the ground to draw a fence line (5 wood per piece), then lift your finger':'Drag to position the '+ST[placing].name.toLowerCase()+', lift your finger to place it';
+    txt=placing==='fence'?(ghost&&ghost.drawn?'Check the fence line, then tap Build fence. Drag again to redraw it':'Drag along the ground to draw a fence line (5 wood per piece)'):'Drag to position the '+ST[placing].name.toLowerCase()+', lift your finger to place it';
     if(placing!=='fence'&&ghost&&ghost.ok)txt='Drag to move the '+ST[placing].name.toLowerCase()+' or tap Build here';
-    h=(placing!=='fence'?btn('placeok','Build here','','main'+(ghost&&ghost.ok?'':' no'),UIC.hammer):'')+btn('cancel','Cancel','','main',UIC.x);
+    h=(placing!=='fence'?btn('placeok','Build here','','main'+(ghost&&ghost.ok?'':' no'),UIC.hammer):btn('fenceok','Build fence',ghost&&ghost.drawn?costHtml({w:ghost.tiles.length*ST.fence.cost.w}):'','main'+(ghost&&ghost.drawn&&ghost.ok?'':' no'),UIC.hammer))+btn('cancel','Cancel','','main',UIC.x);
   }else if(one&&isB(one)){
     txt=ST[one.k].name+(one.done?' · '+Math.ceil(one.hp)+'/'+one.mhp+' HP':' · under construction');
+    if(one.done&&one.o===ME&&one.k==='fence')h+=btn('gate',one.open?'Close gate':'Open gate',one.open?'anyone can pass':'',"main",iconImg('fence'));
     if(one.done&&one.o===ME)h+=btn('repair','Repair',one.hp<one.mhp?'':'Full health','main'+(one.hp<one.mhp?'':' no'),UIC.hammer); // greyed out until it is damaged
     if(one.done&&one.o===ME&&(one.k==='school'||one.k==='temple')){const ag0=G.age[ME]||0,a=ag0+1,busy=one.q.length,miss=missingStudies(ME,ag0);
       // this age's studies (done ones show a tick), then the next age once all 3 are done
@@ -322,6 +322,8 @@ $('btns').addEventListener('click',ev=>{
   if(a==='train'){const e=M.get(sel[0]);if(e)issue({a:'train',b:e.id,k:arg})}
   else if(a==='build'){if(canPay(ME,ST[arg].cost)){placing=arg;ghost=null;suggestGhost()}else msg('Need '+costTxt(ST[arg].cost))}
   else if(a==='placeok'){placeGhost()}
+  else if(a==='fenceok'){if(!(ghost&&ghost.drawn&&ghost.ok))return;const t=ghost.tiles.map(t=>[t[0],t[1]]),vs=selU().filter(e=>e.k==='vil').map(e=>e.id);issue({a:'fence',tiles:t,vils:vs});placing=null;ghost=null;busy(vs)}
+  else if(a==='gate'){const f=M.get(sel[0]);if(f&&f.k==='fence'){issue({a:'gate',id:f.id});msg(f.open?'Gate closed':'Gate open: anyone can pass until you close it');ping(f.x,f.y,'#fff')}}
   else if(a==='cancel'){placing=null;ghost=null}
   else if(a==='dem'&&focusT){issue({a:'demand',t:focusT,amt:+arg})}
   else if(a==='gift'&&focusT){issue({a:'gift',t:focusT,amt:+arg})}
