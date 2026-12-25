@@ -382,7 +382,8 @@ function train(b,quiet,k){
 function validB(k,tx,ty){
   const n=ST[k].n;
   const mg=k==='fence'?0:1;if(tx<mg||ty<mg||tx+n>N-mg||ty+n>N-mg)return false;
-  for(let j=0;j<n;j++)for(let i=0;i<n;i++)if(tile[(ty+j)*N+tx+i]>=2||decoAt(tx+i,ty+j))return false;
+  // fences may stand in shallow water (fords), so a fence line can be closed off at a river; nothing is built in deep water
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){const t=tile[(ty+j)*N+tx+i];if((k==='fence'?t>=3:t>=2)||decoAt(tx+i,ty+j))return false}
   if(G.relics)for(const r of G.relics){const x=r.x/TS,y=r.y/TS;if(x>tx-.6&&x<tx+n+.6&&y>ty-.6&&y<ty+n+.6)return false} // keep relics clear
   if(ST[k].coast){let w=0;for(let j=-1;j<=n;j++)for(let i=-1;i<=n;i++){if(i>=0&&i<n&&j>=0&&j<n)continue;const a=tx+i,b=ty+j;if(a>=0&&b>=0&&a<N&&b<N&&tile[b*N+a]===3)w++}if(w<2)return false}
   const x0=tx*TS-2,y0=ty*TS-2,x1=(tx+n)*TS+2,y1=(ty+n)*TS+2;
@@ -436,7 +437,9 @@ function update(dt){
     for(const b of bs){if(b.open)continue;const h=half(b)+.3,dx=a.x-b.x,dy=a.y-b.y;
       if(Math.abs(dx)<h&&Math.abs(dy)<h){if(h-Math.abs(dx)<h-Math.abs(dy))a.x=b.x+Math.sign(dx||1)*h;else a.y=b.y+Math.sign(dy||1)*h}}
     a.x=Math.max(3,Math.min(MW-3,a.x));a.y=Math.max(3,Math.min(MW-3,a.y));
-    if(base[tileOf(a.y)*N+tileOf(a.x)]&&a.px!=null){a.x=a.px;a.y=a.py}
+    // never end a frame on water, a building or a fence if last frame's spot was open: being nudged along the seam
+    // where a fence meets a building (or the shore) used to let units slip through a sealed line
+    if(a.px!=null&&(base[tileOf(a.y)*N+tileOf(a.x)]||!freeAt(a.x,a.y)||cutsCorner(a.px,a.py,a.x,a.y))&&freeAt(a.px,a.py)){a.x=a.px;a.y=a.py}
     // still on blocked ground half a second later (say a dock built on top of them, or squeezed against the shore): step out
     if(!a.away&&!freeAt(a.x,a.y)){if((a._blk=(a._blk||0)+1)>10){const i=tileOf(a.x),j=tileOf(a.y),f=nearFree(i,j,i,j,false,a.o);if(f){a.x=f[0]*TS+5;a.y=f[1]*TS+5;a.path=null;a.pg=null}a._blk=0}}else a._blk=0;
     a.px=a.x;a.py=a.y;

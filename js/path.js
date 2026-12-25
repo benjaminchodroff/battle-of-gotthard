@@ -15,7 +15,7 @@ function astar(x0,y0,x1,y1,nv,o){
   const st=nearFree(si,sj,si,sj,nv,o),gl=nearFree(tileOf(x1),tileOf(y1),si,sj,nv,o);
   if(!st||!gl)return null;[si,sj]=st;const gi=gl[0],gj=gl[1],goal=gj*N+gi,start=sj*N+si;
   gS.fill(1e9);came.fill(-1);shut.fill(0);
-  const hard=(i,j)=>i<0||j<0||i>=N||j>=N||(nv?tile[j*N+i]<2:!!(base[j*N+i]||(FG&&FG[j*N+i])));
+  const hard=(i,j)=>hardT(i,j,nv);
   const h=i=>{const dx=Math.abs(i%N-gi),dy=Math.abs((i/N|0)-gj);return dx+dy-.59*Math.min(dx,dy)};
   const heap=[[h(start),start]];gS[start]=0;
   const push=n=>{heap.push(n);let i=heap.length-1;while(i>0){const p=(i-1)>>1;if(heap[p][0]<=heap[i][0])break;[heap[p],heap[i]]=[heap[i],heap[p]];i=p}};
@@ -38,6 +38,10 @@ function astar(x0,y0,x1,y1,nv,o){
   for(let i=0;i<pts.length;i++){if(i===pts.length-1||!los(px,py,pts[i+1].x,pts[i+1].y,nv,o)){out.push(pts[i]);px=pts[i].x;py=pts[i].y}}
   return out;
 }
+// tiles nothing may slip past corner-to-corner: fences, water (and land, for boats), the map edge
+function hardT(i,j,nv){return i<0||j<0||i>=N||j>=N||(nv?tile[j*N+i]<2:!!(base[j*N+i]||(FG&&FG[j*N+i])))}
+// a move from (x0,y0) to (x1,y1) that changes tile diagonally across the corner of a fence or water tile
+function cutsCorner(x0,y0,x1,y1,nv){const i0=tileOf(x0),j0=tileOf(y0),i1=tileOf(x1),j1=tileOf(y1);return i0!==i1&&j0!==j1&&(hardT(i1,j0,nv)||hardT(i0,j1,nv))}
 function step(u,x,y,reach,dt){
   const d=D(u.x,u.y,x,y),nv=!!ST[u.k].ship;
   if(d<=reach+.6){u.path=null;return true}
@@ -56,9 +60,9 @@ function step(u,x,y,reach,dt){
   const dx=tx-u.x,dy=ty-u.y,dd=Math.hypot(dx,dy)||1,s=Math.min(lim,spdOf(u)*(inWood?.55:1)*dt),nx=u.x+dx/dd*s,ny=u.y+dy/dd*s;
   const o2=u.o;
   const px=-dy/dd*.8,py=dx/dd*.8;   // a hair to either side: gets through the exact corner between two buildings
-  if(!freeAt(u.x,u.y,nv,o2)||freeAt(nx,ny,nv,o2)){u.x=nx;u.y=ny}
-  else if(u.path&&u.path.length&&freeAt(nx+px,ny+py,nv,o2)){u.x=nx+px;u.y=ny+py}
-  else if(u.path&&u.path.length&&freeAt(nx-px,ny-py,nv,o2)){u.x=nx-px;u.y=ny-py}
+  if(!freeAt(u.x,u.y,nv,o2)||(freeAt(nx,ny,nv,o2)&&!cutsCorner(u.x,u.y,nx,ny,nv))){u.x=nx;u.y=ny}
+  else if(u.path&&u.path.length&&freeAt(nx+px,ny+py,nv,o2)&&!cutsCorner(u.x,u.y,nx+px,ny+py,nv)){u.x=nx+px;u.y=ny+py}
+  else if(u.path&&u.path.length&&freeAt(nx-px,ny-py,nv,o2)&&!cutsCorner(u.x,u.y,nx-px,ny-py,nv)){u.x=nx-px;u.y=ny-py}
   else if(freeAt(nx,u.y,nv,o2)&&Math.abs(dx)>.05)u.x+=Math.sign(dx)*s;
   else if(freeAt(u.x,ny,nv,o2)&&Math.abs(dy)>.05)u.y+=Math.sign(dy)*s;
   else{u.path=null;u.pg=null;u.lt=0}
