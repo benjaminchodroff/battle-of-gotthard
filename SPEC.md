@@ -464,3 +464,5 @@ Tap your own **Town Center 5 times quickly** (each tap within 0.9 s of the last)
 - Units are kept off a building's footprint, and nothing more, so a one-tile gap between buildings or an open gate is a real passage.
 - Units may slip diagonally past the corners where two buildings touch. They never slip past fence corners or water.
 - A unit caught on blocked ground is stepped out to the nearest open tile: say a building or dock goes up on top of it, or a gate closes on it.
+- Fences can stand in shallow water (fords), so a fence line can be closed against a river. Nothing is built in deep water.
+- A fence seals wherever it meets a building, another fence or water, including corner-to-corner. Nobody can walk, or be nudged, through the seam: units are never left on blocked ground if their last spot was open, and no move may cut across the corner of a fence or water tile.
