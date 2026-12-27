@@ -10,8 +10,9 @@ This document describes how the game works. It covers design, rules, numbers, mu
 
 Battle of Gotthard is a real-time strategy game for phones, with an isometric view, built for portrait play on an iPhone. Each player leads a tribe. The tribe gathers food, wood and gold, builds a village and moves through eleven ages, from Stone to Interstellar. It wins by defeating up to three rival tribes, through war, diplomacy or conversion.
 
-- **Platform:** a Progressive Web App (PWA) hosted on GitHub Pages, written in vanilla JavaScript and drawn on a canvas. It has no build step. Once installed it works offline.
-- **Live:** https://benjaminchodroff.github.io/battle-of-gotthard/
+- **Platform:** a Progressive Web App (PWA), written in vanilla JavaScript and drawn on a canvas. It has no build step. Once installed it works offline.
+- **Live:** https://battle.benchodroff.com
+- **Hosting:** GitHub Pages builds the site on every push. The Cloudflare Worker that runs multiplayer also serves it at battle.benchodroff.com (a Worker custom domain), fetching from the Pages build.
 - **Orientation:** portrait only. In landscape a "rotate your phone" cover appears.
 - **Install:**
   - On Android, the game shows its own install button, using the browser's install prompt.

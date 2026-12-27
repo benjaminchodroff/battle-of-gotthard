@@ -4,7 +4,7 @@ An isometric real-time strategy game for phones: gather resources, grow a villag
 Gather food, wood and gold, build farms, storehouses, barracks, temples and docks, train soldiers,
 chanting priests and ships, and outlast up to three rival tribes across rivers and an inland sea.
 
-**Play:** https://battle.benchodroff.com (also at https://benjaminchodroff.github.io/battle-of-gotthard/)
+**Play:** https://battle.benchodroff.com
 
 ## Install for offline play (iPhone)
 1. Open the link above in **Safari** while you have internet.

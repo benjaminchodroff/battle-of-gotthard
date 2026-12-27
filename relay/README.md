@@ -2,17 +2,9 @@
 
 A tiny Cloudflare Worker that lets phones play online. The host phone still runs the game; the relay only passes messages between the phones in a room (one Durable Object per room, nothing is stored).
 
-## Deploy from the Cloudflare dashboard (works on a phone)
+## Deploy (once)
 
-Workers & Pages → Create application → Import a repository → pick this repo, then:
-
-- Project name: `battle-of-gotthard` (must match `name` in `wrangler.jsonc`)
-- Root directory: `relay`
-- Build command: empty
-- Deploy command: `npx wrangler deploy`
-- Non-production branch deploy command: `npx wrangler preview`
-
-## Deploy from a computer
+You need Node.js and a free Cloudflare account.
 
 ```
 cd relay
@@ -20,10 +12,10 @@ npx wrangler login
 npx wrangler deploy
 ```
 
-Either way you get an address like `https://battle-of-gotthard.YOURNAME.workers.dev`.
+Wrangler prints the address, for example `https://battle-of-gotthard.YOURNAME.workers.dev`.
 Put that address in `js/config.js` in the main game (`RELAY_URL`), or tell Claude and it will do it.
 
-If you host the game somewhere other than GitHub Pages, add that site to `ALLOWED_ORIGINS` in `wrangler.jsonc` and deploy again.
+The game is played at https://battle.benchodroff.com, which this same Worker serves (a custom domain in `wrangler.jsonc`, fetching the GitHub Pages build). If you host the game at another address, add it to `ALLOWED_ORIGINS` in `wrangler.jsonc` and deploy again.
 
 ## Cost
 
