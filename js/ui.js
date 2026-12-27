@@ -221,7 +221,7 @@ function ui(force){
   const R=G.res[ME]||{f:0,w:0,g:0};
   const fmt=v=>v>=1e5?Math.floor(v/1e3)+'k':v>=1e4?(Math.floor(v/100)/10).toFixed(1)+'k':Math.floor(v);   // 12.3k keeps the top bar from crowding
   $('rf').textContent=fmt(R.f);$('rw').textContent=fmt(R.w);$('rg').textContent=fmt(R.g);
-  $('rp').textContent=popOf(ME)+'/'+popCap(ME);
+  {const pp=peopleOf(ME),pc=popCap(ME);$('rp').textContent=pp+'/'+pc;$('rp').style.color=pp>pc?'#ff6b5e':''}   // red when lost houses leave more people than room
   const wars=G.tribes.filter(t=>t!==ME&&!G.dead[t]&&atWar(ME,t)).length;
   $('dip').classList.toggle('war',wars>0);
   const ents=sel.map(id=>M.get(id)).filter(Boolean),one=ents.length===1?ents[0]:null;
