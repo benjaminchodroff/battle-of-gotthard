@@ -189,7 +189,10 @@ function nearest(a,pred,max=1e9){
   }else for(const e of G.ents)test(e);
   return best;
 }
-const popOf=o=>G.ents.reduce((n,e)=>n+(e.o===o&&isU(e)?1:0)+(e.o===o&&isB(e)?e.q.filter(k=>k!=='age'&&k!=='sat').length:0),0);
+// people plus units already paid for in a queue (studies, upgrades, the age and the satellite are not people)
+const isUnitKey=k=>!!(ST[k]&&ST[k].spd);
+const peopleOf=o=>G.ents.reduce((n,e)=>n+(e.o===o&&isU(e)?1:0),0);   // only those alive now (the top bar)
+const popOf=o=>G.ents.reduce((n,e)=>n+(e.o===o&&isU(e)?1:0)+(e.o===o&&isB(e)?e.q.filter(isUnitKey).length:0),0);
 const canPay=(o,c)=>Object.keys(c).every(r=>G.res[o][r]>=c[r]);
 const pay=(o,c)=>{for(const r in c)G.res[o][r]-=c[r]};
 const SHORT={store:'Store',tower:'Tower',fish:'Fisher',cog:'Cog',gal:'Galley',vil:'Villager',sol:'Soldier',pri:'Priest',plane:'Plane',bomber:'Bomber',jet:'Jet',tele:'Teleport',airport:'Airport'};
@@ -337,9 +340,11 @@ function settleFate(o,by,choice){
   if(choice==='surrender'){
     G.res[o].g=0;let n=0;
     for(const e of G.ents){if(e.o!==o||!alive(e))continue;
-      if(e.k==='tc'||ST[e.k].house&&e.done||e.k==='vil'&&isFem(e)){e.o=by;e.cmd=null;e.path=null;e.q=[];e.carry=null;e.rally=null;if(e.k==='tc')e.hp=Math.max(e.hp,e.mhp*.5);n++}}
+      if(e.k==='tc'||ST[e.k].house&&e.done){e.o=by;e.cmd=null;e.path=null;e.q=[];e.rally=null;if(e.k==='tc')e.hp=Math.max(e.hp,e.mhp*.5);n++}}
+    let room=popCap(by)-popOf(by),fled=0;   // the women join only while there is room; the rest run away
+    for(const e of G.ents){if(e.o!==o||!alive(e)||e.k!=='vil'||!isFem(e))continue;if(room>0){e.o=by;e.cmd=null;e.path=null;e.carry=null;room--;n++}else fled++}
     gridDirty=true;
-    tell(by,'The '+TNAME[o]+' tribe surrendered. Their thieves fled with the gold, but their Town Center, houses and women are now yours ('+n+' in all).');
+    tell(by,'The '+TNAME[o]+' tribe surrendered. Their thieves fled with the gold, but their Town Center, houses and women are now yours ('+n+' in all)'+(fled?'; '+fled+' women ran away: no room for them.':'.'));
     tell(o,'You surrendered to the '+TNAME[by]+' tribe. Your thieves fled with the gold.');
   }else{
     const g=Math.floor(G.res[o].g||0);G.res[by].g+=g;G.res[o].g=0;
@@ -439,7 +444,7 @@ function update(dt){
     a.x=Math.max(3,Math.min(MW-3,a.x));a.y=Math.max(3,Math.min(MW-3,a.y));
     // never end a frame on water, a building or a fence if last frame's spot was open: being nudged along the seam
     // where a fence meets a building (or the shore) used to let units slip through a sealed line
-    if(a.px!=null&&(base[tileOf(a.y)*N+tileOf(a.x)]||!freeAt(a.x,a.y)||cutsCorner(a.px,a.py,a.x,a.y))&&freeAt(a.px,a.py)){a.x=a.px;a.y=a.py}
+    if(a.px!=null&&freeAt(a.px,a.py)&&(a.x!==a.px||a.y!==a.py)&&crossesBlocked(a.px,a.py,a.x,a.y)){a.x=a.px;a.y=a.py}   // includes being shoved right through a one-tile fence
     // still on blocked ground half a second later (say a dock built on top of them, or squeezed against the shore): step out
     if(!a.away&&!freeAt(a.x,a.y)){if((a._blk=(a._blk||0)+1)>10){const i=tileOf(a.x),j=tileOf(a.y),f=nearFree(i,j,i,j,false,a.o);if(f){a.x=f[0]*TS+5;a.y=f[1]*TS+5;a.path=null;a.pg=null}a._blk=0}}else a._blk=0;
     a.px=a.x;a.py=a.y;
@@ -526,6 +531,8 @@ function updB(b,dt){
   if(b.q.length){
     b.qt+=dt;const k=b.q[0];
     if(b.qt>=qTime(b,k)){
+      // housing was lost while this unit was being trained: it waits until there is room again
+      if(isUnitKey(k)&&popOf(b.o)-1>=popCap(b.o)){b.qt=qTime(b,k);if(!b.waitTold||G.t-b.waitTold>20){b.waitTold=G.t;tell(b.o,'Build more houses: a '+(ST[k].name||k).toLowerCase()+' is waiting for room')}return}
       b.qt=0;b.q.shift();
       if(k==='age'){advance(b.o);return}
       if(finishSpecial(b,k))return;
@@ -602,6 +609,16 @@ function updU(u,dt){
   }
   if(c&&u.k==='sol'&&u.noPath&&G.t-u.noPath<1.5&&(c.t==='atk'||c.t==='amove'||c.t==='move')){
     const fz=nearest(u,e=>e.k==='fence'&&canHit(u,e),90);if(fz&&(!M.get(c.id)||M.get(c.id).k!=='fence')){u.noPath=0;u.cmd={t:'atk',id:fz.id,back:c};c=u.cmd}}
+  // no way to get there (fenced off, across water): give up after 3 s instead of trying forever
+  if(c&&u.noPath&&G.t-u.noPath>3&&!ST[u.k].ship&&!(c.t==='atk'&&M.get(c.id)&&M.get(c.id).k==='fence')){
+    u.noPath=0;u.path=null;u.pg=null;const tgt=c.id!=null?M.get(c.id):null;
+    u.cmd=null;
+    if(c.t==='gather'&&tgt&&u.k==='vil'){   // try the nearest few of the same resource that can actually be reached
+      u.bad=u.bad||{};u.bad[tgt.id]=G.t+90;const r=c.r;
+      const cand=G.ents.filter(e=>e!==tgt&&isSrc(e,r,u)&&!(u.bad[e.id]>G.t)).sort((a,b)=>D(u.x,u.y,a.x,a.y)-D(u.x,u.y,b.x,b.y)).slice(0,6);
+      for(const e of cand){if(astar(u.x,u.y,e.x,e.y,false,u.o)){u.cmd={t:'gather',id:e.id,r};break}u.bad[e.id]=G.t+90}}
+    if(!u.cmd&&u.o===ME&&(!G.noWayTold||G.t-G.noWayTold>6)){G.noWayTold=G.t;msg("Can't get there: the way is fenced off or across water");ping(u.x,u.y,'#ff6b5e')}
+    c=u.cmd}
   if(!c)return;
   const T=c.id!=null?M.get(c.id):null;
   const done=()=>{u.cmd=c.back||null;u.conv=0};
@@ -635,7 +652,8 @@ function updU(u,dt){
         if(!T.cv||T.cv.o!==u.o||G.t-T.cv.t>.6)T.cv={o:u.o,p:0,t:G.t};
         T.cv.p+=dt*(G.magic&&G.magic[u.o]?2:1)*convMul(u.o)/(T.k==='vil'&&has(T.o,'quarantine')?1.25:1);T.cv.t=G.t;   // every priest chanting at the same target adds to one shared total
         u.spot=(u.spot||0)-dt;if(u.spot<=0){u.spot=.5;spotted(u,T)}
-        if(T.cv.p>=4){
+        if(T.cv.p>=4&&isU(T)&&popOf(u.o)>=popCap(u.o)){T.cv=null;u.conv=0;u.cmd=u.cmd.back||null;if(!u.roomTold||G.t-u.roomTold>15){u.roomTold=G.t;tell(u.o,'No room for converts: build more houses')}}
+        else if(T.cv.p>=4){
           const was=T.o;T.o=u.o;T.cmd=null;T.carry=null;T.wanted=null;T.cv=null;if(T.k==='pri')T.conv=0;if(has(u.o,'art')){T.hp=T.mhp;T.art=1}
           for(const q of G.ents)if(q!==u&&q.k==='pri'&&q.o===u.o&&q.cmd&&q.cmd.t==='conv'&&q.cmd.id===T.id){q.faith=restTime(u.o);q.conv=0;q.cmd=q.cmd.back||null}
           u.faith=restTime(u.o);u.conv=0;

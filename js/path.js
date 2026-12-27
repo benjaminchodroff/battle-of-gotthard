@@ -42,6 +42,9 @@ function astar(x0,y0,x1,y1,nv,o){
 function hardT(i,j,nv){return i<0||j<0||i>=N||j>=N||(nv?tile[j*N+i]<2:!!(base[j*N+i]||(FG&&FG[j*N+i])))}
 // a move from (x0,y0) to (x1,y1) that changes tile diagonally across the corner of a fence or water tile
 function cutsCorner(x0,y0,x1,y1,nv){const i0=tileOf(x0),j0=tileOf(y0),i1=tileOf(x1),j1=tileOf(y1);return i0!==i1&&j0!==j1&&(hardT(i1,j0,nv)||hardT(i0,j1,nv))}
+// does the straight move from (x0,y0) to (x1,y1) pass over blocked ground or cut a fence/water corner? (sampled every 2 px)
+function crossesBlocked(x0,y0,x1,y1,nv){const d=Math.hypot(x1-x0,y1-y0),n=Math.max(1,Math.ceil(d/2));let ax=x0,ay=y0;
+  for(let k=1;k<=n;k++){const bx=x0+(x1-x0)*k/n,by=y0+(y1-y0)*k/n;if(!freeAt(bx,by,nv)||cutsCorner(ax,ay,bx,by,nv))return true;ax=bx;ay=by}return false}
 function step(u,x,y,reach,dt){
   const d=D(u.x,u.y,x,y),nv=!!ST[u.k].ship;
   if(d<=reach+.6){u.path=null;return true}
@@ -51,7 +54,7 @@ function step(u,x,y,reach,dt){
   if(u.path||u.lt<=0){
     if(u.lt<=0){u.lt=.35;u.clear=los(u.x,u.y,x,y,nv,u.o)}
     if(!u.clear){
-      if(!u.path||!u.pg||D(u.pg.x,u.pg.y,x,y)>14){{const pa=astar(u.x,u.y,x,y,nv,u.o);if(!pa&&!nv)u.noPath=G.t;u.path=pa||[]}u.pg={x,y}}
+      if(!u.path||!u.pg||D(u.pg.x,u.pg.y,x,y)>14){{const pa=astar(u.x,u.y,x,y,nv,u.o);if(!pa&&!nv)u.noPath=u.noPath||G.t;else if(pa)u.noPath=0;u.path=pa||[]}u.pg={x,y}}
       while(u.path.length&&D(u.path[0].x,u.path[0].y,u.x,u.y)<3)u.path.shift();
       if(u.path.length){tx=u.path[0].x;ty=u.path[0].y;lim=1e9}
     }else u.path=null;
