@@ -466,4 +466,14 @@ Tap your own **Town Center 5 times quickly** (each tap within 0.9 s of the last)
 - Units may slip diagonally past the corners where two buildings touch. They never slip past fence corners or water.
 - A unit caught on blocked ground is stepped out to the nearest open tile: say a building or dock goes up on top of it, or a gate closes on it.
 - Fences can stand in shallow water (fords), so a fence line can be closed against a river. Nothing is built in deep water.
-- A fence seals wherever it meets a building, another fence or water, including corner-to-corner. Nobody can walk, or be nudged, through the seam: units are never left on blocked ground if their last spot was open, and no move may cut across the corner of a fence or water tile.
+- A fence seals wherever it meets a building, another fence or water, including corner-to-corner. Nobody can walk, or be nudged, through the seam: units are never left on blocked ground if their last spot was open, and no move may cut across the corner of a fence or water tile. A unit shoved by a crowd can't be pushed through a one-tile fence either: any move that passes over blocked ground is undone.
+- A unit with no way to reach its target (fenced off, across water) gives up after 3 seconds instead of trying forever. A villager sent to gather tries the nearest few of the same resource it can actually reach. The player sees "Can't get there".
+
+## Population limit
+
+- The limit is set by Town Centers and houses. The top bar shows the people alive now against it.
+- Units already paid for in a training queue count toward the limit when deciding whether more can be queued. Studies, house upgrades, the age and the satellite do not count.
+- If houses are lost while a unit is training, it waits at the building until there is room ("Build more houses").
+- A priest can't convert an enemy unit while the tribe is at its limit ("No room for converts").
+- When a tribe surrenders, its Town Center and houses are taken first, then its women only while there is room; the rest run away.
+- The count turns red if lost houses leave more people than room.
