@@ -477,3 +477,11 @@ Tap your own **Town Center 5 times quickly** (each tap within 0.9 s of the last)
 - A priest can't convert an enemy unit while the tribe is at its limit ("No room for converts").
 - When a tribe surrenders, its Town Center and houses are taken first, then its women only while there is room; the rest run away.
 - The count turns red if lost houses leave more people than room.
+
+## What tribes know (fog of war)
+
+- Every tribe, human or computer, knows only the ground it has explored.
+- Routes are planned on what's known: unexplored ground is assumed open, so units head straight into the unknown. When they discover water, fences or buildings in the way they re-plan, for example following a river bank until they find a crossing. Nobody uses hidden knowledge of where the fords are.
+- Villagers only gather resources on explored ground. With none known, a villager goes looking: it walks out in stretches of about 110 px towards the least explored direction until it spots some, and gives up after 8 stretches.
+- Computer tribes' explored maps are kept in saved games too.
+- The map edge is a thin grey line everywhere, so the fog never gives away water at the border.
