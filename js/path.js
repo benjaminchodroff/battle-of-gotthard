@@ -12,10 +12,14 @@ function nearFree(i,j,fi,fj,nv,o){
 }
 function astar(x0,y0,x1,y1,nv,o){
   let si=tileOf(x0),sj=tileOf(y0);
-  const st=nearFree(si,sj,si,sj,nv,o),gl=nearFree(tileOf(x1),tileOf(y1),si,sj,nv,o);
+  // a tribe plans only with what it has explored: ground it has never seen is assumed open, so units head
+  // straight into the unknown and re-plan as they discover water, fences and buildings
+  const K=o&&typeof EXP!=='undefined'&&EXP[o]&&!(G.sat&&G.sat[o])?EXP[o]:null;
+  const kfree=(i,j)=>i>=0&&j>=0&&i<N&&j<N&&(K&&!K[j*N+i]?true:free(i,j,nv,o));
+  const st=nearFree(si,sj,si,sj,nv,o),gi0=tileOf(x1),gj0=tileOf(y1),gl=K&&gi0>=0&&gj0>=0&&gi0<N&&gj0<N&&!K[gj0*N+gi0]?[gi0,gj0]:nearFree(gi0,gj0,si,sj,nv,o);
   if(!st||!gl)return null;[si,sj]=st;const gi=gl[0],gj=gl[1],goal=gj*N+gi,start=sj*N+si;
   gS.fill(1e9);came.fill(-1);shut.fill(0);
-  const hard=(i,j)=>hardT(i,j,nv);
+  const hard=(i,j)=>K&&i>=0&&j>=0&&i<N&&j<N&&!K[j*N+i]?false:hardT(i,j,nv);
   const h=i=>{const dx=Math.abs(i%N-gi),dy=Math.abs((i/N|0)-gj);return dx+dy-.59*Math.min(dx,dy)};
   const heap=[[h(start),start]];gS[start]=0;
   const push=n=>{heap.push(n);let i=heap.length-1;while(i>0){const p=(i-1)>>1;if(heap[p][0]<=heap[i][0])break;[heap[p],heap[i]]=[heap[i],heap[p]];i=p}};
@@ -25,7 +29,7 @@ function astar(x0,y0,x1,y1,nv,o){
     const [,c]=pop();if(shut[c])continue;shut[c]=1;if(c===goal){found=true;break}
     const ci=c%N,cj=c/N|0;
     for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){
-      if(!di&&!dj)continue;const ni=ci+di,nj=cj+dj;if(!free(ni,nj,nv,o))continue;
+      if(!di&&!dj)continue;const ni=ci+di,nj=cj+dj;if(!kfree(ni,nj))continue;
       if(di&&dj&&(hard(ci+di,cj)||hard(ci,cj+dj)))continue;   // diagonals may slip past the corners of buildings, never past fence corners or water
       const n=nj*N+ni,g=gS[c]+(di&&dj?1.41:1)*(!nv&&TG&&TG[n]?1.8:1);
       if(g<gS[n]){gS[n]=g;came[n]=c;push([g+h(n),n])}
@@ -45,6 +49,8 @@ function cutsCorner(x0,y0,x1,y1,nv){const i0=tileOf(x0),j0=tileOf(y0),i1=tileOf(
 // does the straight move from (x0,y0) to (x1,y1) pass over blocked ground or cut a fence/water corner? (sampled every 2 px)
 function crossesBlocked(x0,y0,x1,y1,nv){const d=Math.hypot(x1-x0,y1-y0),n=Math.max(1,Math.ceil(d/2));let ax=x0,ay=y0;
   for(let k=1;k<=n;k++){const bx=x0+(x1-x0)*k/n,by=y0+(y1-y0)*k/n;if(!freeAt(bx,by,nv)||cutsCorner(ax,ay,bx,by,nv))return true;ax=bx;ay=by}return false}
+// does a planned stretch cross ground the tribe now knows is blocked?
+function knownBlocked(x0,y0,x1,y1,nv,K){const d=Math.hypot(x1-x0,y1-y0),n=Math.max(1,Math.ceil(d/3));for(let k=1;k<=n;k++){const x=x0+(x1-x0)*k/n,y=y0+(y1-y0)*k/n,i=tileOf(x),j=tileOf(y);if(i<0||j<0||i>=N||j>=N)return true;if(K[j*N+i]&&!free(i,j,nv))return true}return false}
 function step(u,x,y,reach,dt){
   const d=D(u.x,u.y,x,y),nv=!!ST[u.k].ship;
   if(d<=reach+.6){u.path=null;return true}
@@ -55,6 +61,8 @@ function step(u,x,y,reach,dt){
     if(u.lt<=0){u.lt=.35;u.clear=los(u.x,u.y,x,y,nv,u.o)}
     if(!u.clear){
       if(!u.path||!u.pg||D(u.pg.x,u.pg.y,x,y)>14){{const pa=astar(u.x,u.y,x,y,nv,u.o);if(!pa&&!nv)u.noPath=u.noPath||G.t;else if(pa)u.noPath=0;u.path=pa||[]}u.pg={x,y}}
+      if(u.path&&u.path.length&&G.t>(u.rck||0)&&typeof EXP!=='undefined'&&EXP[u.o]){u.rck=G.t+.6;const K=EXP[u.o];let ax=u.x,ay=u.y;
+        for(let k=0;k<Math.min(6,u.path.length);k++){const q=u.path[k];if(knownBlocked(ax,ay,q.x,q.y,nv,K)){const pa=astar(u.x,u.y,x,y,nv,u.o);if(!pa&&!nv)u.noPath=u.noPath||G.t;else if(pa)u.noPath=0;u.path=pa||[];u.pg={x,y};break}ax=q.x;ay=q.y}}
       while(u.path.length&&D(u.path[0].x,u.path[0].y,u.x,u.y)<3)u.path.shift();
       if(u.path.length){tx=u.path[0].x;ty=u.path[0].y;lim=1e9}
     }else u.path=null;
