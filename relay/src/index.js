@@ -32,9 +32,29 @@ const BAD = /(fuck|shit|cunt|bitch|nigg|fag|rape|porn|nazi|whore|slut|dick|pussy
 const regionOf = (cf) => (cf && MIDDLE_EAST.has(cf.country)) ? "Middle East" : (cf && CONTINENT[cf.continent]) || "";
 const clean = (s, n) => String(s || "").replace(/[^\x20-\x7E]/g, "").slice(0, n);
 
+const SITE_HOST = "battle.benchodroff.com";
+const PAGES = "https://benjaminchodroff.github.io/battle-of-gotthard";
+async function serveSite(req, url) {
+  if (req.method !== "GET" && req.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
+  const path = url.pathname === "" ? "/" : url.pathname;
+  // the page and the service worker are always fetched fresh, so a new deploy reaches phones quickly
+  const fresh = path === "/" || path === "/index.html" || path === "/sw.js";
+  const r = await fetch(PAGES + path + url.search, { method: req.method, redirect: "manual", cf: fresh ? { cacheTtl: 0 } : { cacheTtl: 120, cacheEverything: true } });
+  if (r.status >= 300 && r.status < 400) {   // keep redirects on this domain
+    const loc = (r.headers.get("location") || "").replace(PAGES, "https://" + SITE_HOST).replace("https://benjaminchodroff.github.io", "https://" + SITE_HOST);
+    return new Response(null, { status: r.status, headers: { location: loc } });
+  }
+  const h = new Headers(r.headers);
+  if (fresh) h.set("cache-control", "no-cache");
+  h.delete("x-github-request-id"); h.delete("via"); h.delete("x-served-by");
+  return new Response(r.body, { status: r.status, headers: h });
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    // the game itself at battle.benchodroff.com: served from the GitHub Pages build (that build stays the source of truth)
+    if (url.hostname === SITE_HOST && req.headers.get("Upgrade") !== "websocket" && !/^\/(lobby|reports?|room\/)/.test(url.pathname)) return serveSite(req, url);
     const origin = req.headers.get("Origin") || "";
     const allowed = (env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
     const cors = { "Access-Control-Allow-Origin": allowed.includes(origin) ? origin : allowed[0] || "*" };

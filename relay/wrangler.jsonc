@@ -9,8 +9,12 @@
   },
   // SQLite-backed Durable Objects are what the Workers Free plan allows
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "new_sqlite_classes": ["Lobby"] }],
+  // the game is also served at battle.benchodroff.com (Cloudflare creates the DNS record for this custom domain);
+  // keep the workers.dev address, which is where phones reach the relay
+  "workers_dev": true,
+  "routes": [{ "pattern": "battle.benchodroff.com", "custom_domain": true }],
   "vars": {
     // web pages allowed to connect (comma separated). Add your own domain here if you move the game.
-    "ALLOWED_ORIGINS": "https://benjaminchodroff.github.io,http://localhost:8765,http://localhost:8766,http://127.0.0.1:8765"
+    "ALLOWED_ORIGINS": "https://battle.benchodroff.com,https://benjaminchodroff.github.io,http://localhost:8765,http://localhost:8766,http://127.0.0.1:8765"
   }
 }
