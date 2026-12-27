@@ -209,7 +209,9 @@ const UIC={sat:'<svg viewBox="0 0 24 24" class="ic"><rect x="9" y="9" width="6" 
 const costTxt=c=>Object.keys(c).map(r=>c[r]+(c[r]>=10&&Object.keys(c).length>1?RN[r][0]:' '+RN[r])).join(' ');
 function msg(t){const m=$('msg');m.textContent=t;m.classList.add('on');clearTimeout(msg.h);msg.h=setTimeout(()=>m.classList.remove('on'),3200)}
 const farmFree=(f,u)=>!G.ents.some(v=>v!==u&&v.k==='vil'&&v.cmd&&v.cmd.t==='gather'&&v.cmd.id===f.id);
-const isSrc=(e,r,u)=>isShip(u)?e.k==='shoal':((e.o==='n'&&e.k!=='shoal'&&ST[e.k].res===r)||(r==='f'&&e.k==='farm'&&e.o===u.o&&e.done&&farmFree(e,u)));
+// a tribe only knows about resources on ground it has explored
+const knownTo=(o,e)=>{const x=typeof EXP!=='undefined'&&EXP[o];return !x||!!x[tIdx(e.x,e.y)]||!!(G.sat&&G.sat[o])};
+const isSrc=(e,r,u)=>!knownTo(u.o,e)?false:isShip(u)?e.k==='shoal':((e.o==='n'&&e.k!=='shoal'&&ST[e.k].res===r)||(r==='f'&&e.k==='farm'&&e.o===u.o&&e.done&&farmFree(e,u)));
 function waterLen(u,x,y){const p=astar(u.x,u.y,x,y,1);if(!p)return Infinity;let L=0,px=u.x,py=u.y;for(const q of p){L+=D(px,py,q.x,q.y);px=q.x;py=q.y}return L+D(px,py,x,y)}
 function bestByWater(u,cands,pt,pen){let best=null,bl=Infinity;for(const e of cands.sort((a,b)=>edist(u,a)+(pen?pen(a):0)-edist(u,b)-(pen?pen(b):0)).slice(0,5)){const [x,y]=pt(e),l=waterLen(u,x,y)+(pen?pen(e):0);if(l<bl){bl=l;best=e}}return best}
 // how many of a tribe's boats are already working a fishing spot (or heading to a dock)
@@ -217,7 +219,13 @@ function claims(o,key,id,skip){let n=0;for(const e of G.ents)if(e!==skip&&e.o===
 const SHOAL_CAP=2;
 function autoGather(u,r,max){
   if(isShip(u)){let sh=G.ents.filter(e=>e.k==='shoal'&&alive(e)&&!(u.bad&&u.bad[e.id]>G.t)&&sameWater(u,e.x,e.y));const free=sh.filter(e=>claims(u.o,'g',e.id,u)<SHOAL_CAP);if(free.length)sh=free;const n=bestByWater(u,sh,e=>[e.x,e.y],e=>claims(u.o,'g',e.id,u)*120);if(n){u.cmd={t:'gather',id:n.id,r:'f'};return true}return false}
-  const n=nearest(u,e=>isSrc(e,r,u),max);if(n){u.cmd={t:'gather',id:n.id,r};return true}return false}
+  const n=nearest(u,e=>isSrc(e,r,u),max);if(n){u.cmd={t:'gather',id:n.id,r};return true}
+  if(u.k==='vil'&&r&&!max){seekLeg(u,{t:'seek',r,legs:0});return true}   // none known: go and look for some
+  return false}
+// pick the next stretch of a search: about 110 px towards the least explored direction (with a little randomness)
+function seekLeg(u,c){const ex=EXP[u.o];let best=null,bs=-1;for(let k=0;k<12;k++){const a=k/12*6.283+(c.a0||0),x=u.x+Math.cos(a)*110,y=u.y+Math.sin(a)*110;if(x<10||y<10||x>MW-10||y>MW-10)continue;
+  let unk=0;for(let r=30;r<=150;r+=30){const i=tIdx(u.x+Math.cos(a)*r,u.y+Math.sin(a)*r);if(ex&&!ex[i])unk++}const sc=unk+Math.random()*1.5;if(sc>bs){bs=sc;best=[x,y]}}
+  if(!best){u.cmd=null;return}c.x=best[0];c.y=best[1];c.ck=0;u.cmd=c;u.path=null;u.pg=null;u.noPath=0}
 function dockFor(u){
   let d=u.dk&&M.get(u.dk);if(d&&alive(d)&&d.o===u.o&&d.done)return d;
   const ds=G.ents.filter(e=>e.o===u.o&&ST[e.k].wdrop&&e.done&&alive(e)&&(!isShip(u)||sameWater(u,e.x,e.y)));if(!ds.length)return null;
@@ -624,6 +632,10 @@ function updU(u,dt){
   const done=()=>{u.cmd=c.back||null;u.conv=0};
   switch(c.t){
     case 'move':if(step(u,c.x,c.y,2,dt))u.cmd=null;break;
+    case 'seek':{   // walking out into the unknown to find a resource
+      if((c.ck-=dt)<=0){c.ck=.6;const n=nearest(u,e=>isSrc(e,c.r,u));if(n){u.cmd={t:'gather',id:n.id,r:c.r};break}}
+      if(step(u,c.x,c.y,4,dt)||u.noPath){if(++c.legs>8){u.cmd=null;if(u.o===ME&&(!G.seekTold||G.t-G.seekTold>20)){G.seekTold=G.t;msg('A villager found no '+{f:'food',w:'wood',g:'gold'}[c.r]+' nearby and stopped')}}else seekLeg(u,c)}
+      break}
     case 'amove':if(step(u,c.x,c.y,10,dt))u.cmd=null;break;
     case 'flee':if(step(u,c.x,c.y,4,dt)||u.stuck>1){u.cmd=c.back||null}break;
     case 'trade':trade(u,c,dt);break;
