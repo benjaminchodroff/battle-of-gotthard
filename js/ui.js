@@ -35,7 +35,7 @@ function ping(x,y,c){pings.push({x,y,c,l:.5})}
 /* actions: applied directly when you are the host (or solo), sent to the host when you are a guest */
 function issue(op){if(typeof NET!=='undefined')NET.lastUse=Date.now();if(typeof NET!=='undefined'&&NET.role==='client')NET.sendHost({t:'op',op});else applyOp(ME,op)}
 function ordList(L){if(L.length)issue({a:'ord',list:L})}
-const CMDS=new Set(['move','amove','atk','conv','gather','build','repair','trade','flee']);
+const CMDS=new Set(['move','amove','atk','conv','gather','build','repair','trade','flee','patrol','hold','post']);
 function applyOp(o,op){
   if(!G||G.over||!op)return;
   if(op.a==='ord'){for(const [id,cmd] of op.list||[]){const u=M.get(id);if(!u||u.o!==o||!isU(u)||u.ride||u.k==='plane')continue;if(cmd&&!CMDS.has(cmd.t))continue;u.cmd=cmd;u.path=null;u.rt=null;u.rtk=null;u.pass=null;if(!ST[u.k].air)u.away=0}}
@@ -292,6 +292,8 @@ function ui(force){
     if(!sel.length)h+=btn('home','Home','','u',iconImg('tc'));
     if(!sel.length&&G.sat&&G.sat[ME]){const left=Math.ceil(G.sat[ME].next-G.t);h+=btn('beam','Beam',left>0?left+'s':'Ready','u'+(left>0?' no':''),UIC.sat)}
     const land=ents.filter(e=>e.o===ME&&isU(e)&&!isShip(e)&&!isAir(e));
+    const troops=ents.filter(e=>e.o===ME&&e.k==='sol');
+    if(troops.length)h+=btn('patrol','Patrol','','u',iconImg('tower'))+btn('hold','Hold','','u',iconImg('sol'));
     if(land.length&&G.ents.some(e=>e.o===ME&&e.k==='plane')&&G.ents.some(e=>e.o===ME&&e.k==='airport'&&e.done))h+=btn('airlift','Airlift','','u',iconImg('plane'));
     if(land.length&&(G.age[ME]||0)>=10){const left=Math.ceil((G.tpt&&G.tpt[ME]||0)-G.t),pads=G.ents.some(e=>e.o===ME&&e.k==='tele'&&e.done);h+=btn('tport','Teleport',!pads?'no pads':left>0?left+'s':'','u'+(left>0||!pads?' no':''),UIC.tp)}
     if(sel.length)h+=btn('clear','Clear','','u',UIC.x)+(own.length?btn('del','Delete','','u',UIC.trash):'');
@@ -334,6 +336,8 @@ $('btns').addEventListener('click',ev=>{
   else if(a==='del'){delAsk=sel.join(',')}
   else if(a==='beam'){if(G.sat[ME]&&G.t>=G.sat[ME].next){aim='beam';sel=[]}else msg('The satellite is recharging')}
   else if(a==='airlift'){aim='airlift'}
+  else if(a==='patrol'){const L=selU().filter(e=>e.k==='sol').map(e=>[e.id,{t:'patrol'}]);if(!patrolRoute(ME)){msg('Build at least one watchtower to patrol');return}ordList(L);msg(L.length+(L.length>1?' soldiers':' soldier')+' on patrol between your watchtowers')}
+  else if(a==='hold'){const L=selU().filter(e=>e.k==='sol').map(e=>[e.id,{t:'hold'}]);ordList(L);msg('Holding position: they will only strike enemies within reach')}
   else if(a==='tport'){if(!G.ents.some(e=>e.o===ME&&e.k==='tele'&&e.done))msg('Build a teleporter pad first');else if((G.tpt[ME]||0)<=G.t)aim='tport';else msg('Teleport is recharging')}
   else if(a==='aimx'){aim=null}
   else if(a==='delno'){delAsk=false}
