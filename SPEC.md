@@ -124,6 +124,10 @@ When a woman and a man from different tribes meet (within 14 px), they kiss and 
   - **Idle** selects every idle villager.
   - **Clear** deselects.
   - **Delete** destroys the selection after a confirmation.
+  - **Patrol** (soldiers): they walk from watchtower to watchtower around your finished towers, in order. With one tower they walk between it and the Town Center; with none, the button says to build one.
+  - **Hold** (soldiers): they stand still and only strike enemies already within reach; they never chase.
+- Guarding: a soldier, warship or priest that is idle, attack-moving or on patrol attacks any enemy it sees. A unit busy with another order, or holding, does not go after distant enemies.
+- Each such unit remembers its post: where it last finished a move (or where it was trained). After the fight it walks back there. A patrolling unit goes back to its patrol instead.
 - A villager given a build order counts as busy and is deselected.
 - New units appear in front of the building that trained them, so they stay easy to see.
 
