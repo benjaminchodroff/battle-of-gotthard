@@ -321,6 +321,24 @@ function sendGift(a,b){
   tell(a,'You sent '+got+' gold to the '+TNAME[b]+' tribe.');tell(b,'The '+TNAME[a]+' tribe sent you a gift of '+got+' gold.');
   const A=G.ai[b];if(A&&!atWar(a,b))A.warAt[a]=(A.warAt[a]??G.t)+60;
 }
+// ---------- patrols ----------
+// A patrolling unit walks from watchtower to watchtower around its tribe's towers (with one tower, between it and the
+// Town Center), fights whatever it sees on the way, then carries on.
+function patrolRoute(o){
+  const tw=G.ents.filter(e=>e.o===o&&e.k==='tower'&&e.done&&alive(e));
+  if(tw.length===1){const tc=G.ents.find(e=>e.o===o&&e.k==='tc'&&alive(e));if(tc)tw.push(tc)}
+  if(tw.length<2)return null;
+  const cx=tw.reduce((a,e)=>a+e.x,0)/tw.length,cy=tw.reduce((a,e)=>a+e.y,0)/tw.length;
+  return tw.sort((a,b)=>Math.atan2(a.y-cy,a.x-cx)-Math.atan2(b.y-cy,b.x-cx)).map(e=>({id:e.id,x:e.x,y:e.y,cx,cy}));
+}
+function patrolStep(u,c,dt){
+  const r=patrolRoute(u.o);
+  if(!r){u.cmd=null;if(u.o===ME)msg('Build at least one watchtower to patrol');return}
+  if(c.i==null){let bi=0,bd=1e9;r.forEach((p,i)=>{const d=D(u.x,u.y,p.x,p.y);if(d<bd){bd=d;bi=i}});c.i=bi}
+  const p=r[c.i%r.length],T=M.get(p.id),h=T?half(T)+8:14,a=Math.atan2(p.cy-p.y,p.cx-p.x)+((u.id%5)-2)*.25;
+  // stand just outside the tower, on the inner side, spread out a little so a squad doesn't stack up
+  if(step(u,p.x+Math.cos(a)*h,p.y+Math.sin(a)*h,4,dt)||u.noPath){c.i=(c.i+1)%r.length;u.path=null;u.pg=null;u.noPath=0}
+}
 // ---------- the fall of a tribe ----------
 // When a tribe's last Town Center drops to 10% health it stops taking damage and the tribe picks its fate
 // (10 s; no choice = fight to the death). Fight to the death: the conqueror seizes all its gold, and
@@ -602,7 +620,10 @@ function updU(u,dt){
     u.skt=G.t;u.skx=u.x;u.sky=u.y;u.wasMv=0;
   }
   let c=u.cmd;
-  if((!c||c.t==='amove')&&s.sight){
+  // troops remember where they were posted (where they last stood after an order), and go back there after a fight
+  if(s.sight&&!u.post&&u.k!=='vil')u.post={x:u.x,y:u.y};
+  const onWatch=!c||c.t==='amove'||c.t==='patrol'||c.t==='hold'||c.t==='post';
+  if(onWatch&&s.sight){
     u.scan=(u.scan||0)-dt;
     if(u.scan<=0){
       u.scan=.3;let t=null;
@@ -612,7 +633,10 @@ function updU(u,dt){
         t=nearest(u,e=>isU(e)&&canHit(u,e),s.sight);
         if(!t&&!human(u.o)&&DF().covert)t=nearest(u,e=>isU(e)&&e.o!==u.o&&e.o!=='n'&&G.ents.some(b=>b.o===u.o&&isB(b)&&D(b.x,b.y,e.x,e.y)<DF().def),s.sight);
       }
-      if(t){u.cmd={t:u.k==='pri'?'conv':'atk',id:t.id,back:c&&c.t!=='flee'?c:null};c=u.cmd}
+      // holding a position: only strike what is already within reach, never chase
+      if(t&&c&&c.t==='hold'&&edist(u,t)>s.r+s.rng+6)t=null;
+      if(t){const back=c&&c.t!=='flee'?c:(u.post?{t:'post',x:u.post.x,y:u.post.y}:null);
+        u.cmd={t:u.k==='pri'?'conv':'atk',id:t.id,back,stay:c&&c.t==='hold'?1:0};c=u.cmd}
     }
   }
   if(c&&u.k==='sol'&&u.noPath&&G.t-u.noPath<1.5&&(c.t==='atk'||c.t==='amove'||c.t==='move')){
@@ -631,15 +655,19 @@ function updU(u,dt){
   const T=c.id!=null?M.get(c.id):null;
   const done=()=>{u.cmd=c.back||null;u.conv=0};
   switch(c.t){
-    case 'move':if(step(u,c.x,c.y,2,dt))u.cmd=null;break;
+    case 'move':if(step(u,c.x,c.y,2,dt)){u.cmd=null;if(s.sight)u.post={x:c.x,y:c.y}}break;
+    case 'post':if(step(u,c.x,c.y,3,dt))u.cmd=null;break;   // walking back to where it was posted
+    case 'hold':break;                                        // standing its ground
+    case 'patrol':patrolStep(u,c,dt);break;
     case 'seek':{   // walking out into the unknown to find a resource
       if((c.ck-=dt)<=0){c.ck=.6;const n=nearest(u,e=>isSrc(e,c.r,u));if(n){u.cmd={t:'gather',id:n.id,r:c.r};break}}
       if(step(u,c.x,c.y,4,dt)||u.noPath){if(++c.legs>8){u.cmd=null;if(u.o===ME&&(!G.seekTold||G.t-G.seekTold>20)){G.seekTold=G.t;msg('A villager found no '+{f:'food',w:'wood',g:'gold'}[c.r]+' nearby and stopped')}}else seekLeg(u,c)}
       break}
-    case 'amove':if(step(u,c.x,c.y,10,dt))u.cmd=null;break;
+    case 'amove':if(step(u,c.x,c.y,10,dt)){u.cmd=null;if(s.sight)u.post={x:c.x,y:c.y}}break;
     case 'flee':if(step(u,c.x,c.y,4,dt)||u.stuck>1){u.cmd=c.back||null}break;
     case 'trade':trade(u,c,dt);break;
     case 'atk':{
+      if(c.stay&&T&&edist(u,T)>s.r+s.rng+2){done();break}   // holding: don't chase
       if(!T||!alive(T)||!canHit(u,T)||(isShip(T)&&!isShip(u)&&u.k!=='gal')||(isShip(u)&&u.stuck>3)){done();break}
       if(u.k==='sol'&&isB(T)){u.scan=(u.scan||0)-dt;if(u.scan<=0){u.scan=.4;const n=nearest(u,e=>isU(e)&&canHit(u,e),25);if(n){u.cmd={t:'atk',id:n.id,back:c.back};break}}}
       if(stepTo(u,T,s.r+s.rng+1,dt)){
